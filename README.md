@@ -32,3 +32,16 @@ SQL- и sh-скрипты из `docker/postgres/init/` выполняются т
 ./gradlew bootRun     # запуск, проверка: GET http://localhost:8080/api/v1/ping
 ./gradlew test        # тесты
 ```
+
+## Тестовые учётные записи (локальная разработка)
+
+> **Только для локального dev-стенда:** эти данные создаются миграциями `V3__dev_seed.sql` и `V4__align_schema_with_api_spec.sql`. Перед переходом к production `V3` и dev-сиды будут вынесены в отдельный профиль.
+
+Общий пароль для всех локальных тестовых аккаунтов: `Password123!`
+
+| Email | Роль | `is_trusted` | Описание |
+| --- | --- | --- | --- |
+| `admin@handoff.local` | `ADMIN` | `true` | Администратор |
+| `curator@handoff.local` | `CURATOR` | `true` | Куратор |
+| `trusted@handoff.local` | `STUDENT` | `true` | Доверенный студент |
+| `student@handoff.local` | `STUDENT` | `false` | Обычный студент |

@@ -50,4 +50,12 @@ ehthumbs.db
 *.log
 *.hprof
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+application-local*.properties
+application-local*.yml
+application-local*.yaml
