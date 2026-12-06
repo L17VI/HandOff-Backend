@@ -1,12 +1,13 @@
--- V3__dev_seed.sql
--- Тестовые данные для локальной проверки БД
+-- V1000__dev_seed.sql
+-- Тестовые данные только для локального профиля dev (не применяются по умолчанию и в prod).
+-- Пароли не хранятся в репозитории: password_hash намеренно заблокирован до локальной инициализации.
 
 INSERT INTO users (email, password_hash, full_name, phone_or_telegram, is_trusted, is_active)
 VALUES
-    ('admin@handoff.local', '$2a$10$dummyhashadmin', 'Влада Сергеевна (Админ)', '@vlada_admin', TRUE, TRUE),
-    ('curator@handoff.local', '$2a$10$dummyhashcurator', 'Екатерина (Куратор)', '@ekaterina_cur', TRUE, TRUE),
-    ('trusted@handoff.local', '$2a$10$dummyhashtrusted', 'Анна Доверенная', '@anna_trusted', TRUE, TRUE),
-    ('student@handoff.local', '$2a$10$dummyhashstudent', 'Иван Студентов', '@ivan_stud', FALSE, TRUE)
+    ('admin@handoff.local', '!DISABLED_DEV_ACCOUNT_SET_VIA_ENV!', 'Влада Сергеевна (Админ)', '@vlada_admin', TRUE, TRUE),
+    ('curator@handoff.local', '!DISABLED_DEV_ACCOUNT_SET_VIA_ENV!', 'Екатерина (Куратор)', '@ekaterina_cur', TRUE, TRUE),
+    ('trusted@handoff.local', '!DISABLED_DEV_ACCOUNT_SET_VIA_ENV!', 'Анна Доверенная', '@anna_trusted', TRUE, TRUE),
+    ('student@handoff.local', '!DISABLED_DEV_ACCOUNT_SET_VIA_ENV!', 'Иван Студентов', '@ivan_stud', FALSE, TRUE)
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO user_roles (user_id, role_id, valid_from)

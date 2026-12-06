@@ -29,19 +29,16 @@ SQL- и sh-скрипты из `docker/postgres/init/` выполняются т
 ## Приложение
 
 ```bash
-./gradlew bootRun     # запуск, проверка: GET http://localhost:8080/api/v1/ping
-./gradlew test        # тесты
+./gradlew bootRun                                         # запуск (только схема и базовые справочники)
+./gradlew bootRun --args='--spring.profiles.active=dev'   # запуск с тестовыми данными из db/dev-seed
+./gradlew test                                            # тесты
 ```
 
-## Тестовые учётные записи (локальная разработка)
+> Проверка работоспособности: `GET http://localhost:8080/api/v1/ping`
 
-> **Только для локального dev-стенда:** эти данные создаются миграциями `V3__dev_seed.sql` и `V4__align_schema_with_api_spec.sql`. Перед переходом к production `V3` и dev-сиды будут вынесены в отдельный профиль.
+## Профили и тестовые данные
 
-Общий пароль для всех локальных тестовых аккаунтов: `Password123!`
-
-| Email | Роль | `is_trusted` | Описание |
-| --- | --- | --- | --- |
-| `admin@handoff.local` | `ADMIN` | `true` | Администратор |
-| `curator@handoff.local` | `CURATOR` | `true` | Куратор |
-| `trusted@handoff.local` | `STUDENT` | `true` | Доверенный студент |
-| `student@handoff.local` | `STUDENT` | `false` | Обычный студент |
+- По умолчанию (`application.properties`) Flyway применяет только миграции схемы и базовых справочников из `src/main/resources/db/migration/` — без тестовых пользователей.
+- При включении профиля `dev` (`application-dev.properties`) дополнительно применяются тестовые данные из `src/main/resources/db/dev-seed/` (`V1000__dev_seed.sql`: каталог оборудования, места хранения, тестовые записи и учётные записи с заблокированным `password_hash`).
+- Пароли и секреты не хранятся в репозитории: для локальной разработки они задаются только в локальном `.env` / на этапе инициализации безопасности.
+- Если в локальном томе PostgreSQL ранее уже применялись старые миграции, перед запуском пересоздай том: `docker compose down -v && docker compose up -d`.
