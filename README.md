@@ -30,15 +30,28 @@ SQL- и sh-скрипты из `docker/postgres/init/` выполняются т
 
 ```bash
 ./gradlew bootRun                                         # запуск (только схема и базовые справочники)
-./gradlew bootRun --args='--spring.profiles.active=dev'   # запуск с тестовыми данными из db/dev-seed
+./gradlew bootRun --args='--spring.profiles.active=dev'   # запуск с тестовыми данными из db/dev-seed и Swagger UI
 ./gradlew test                                            # тесты
 ```
 
 > Проверка работоспособности: `GET http://localhost:8080/api/v1/ping`
+> Swagger UI (только при `--spring.profiles.active=dev`): `http://localhost:8080/swagger-ui/index.html` (`http://localhost:8080/v3/api-docs`)
+
+## Переменные окружения (`.env`)
+
+Скопируйте `.env.example` в `.env` и заполните секреты перед запуском:
+
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`, `COMPOSE_FILE` — параметры локальной БД PostgreSQL.
+- `JWT_SECRET` — **обязательный** секретный ключ для подписи JWT (`HS256`), без значения по умолчанию (приложение не запустится, если ключ пустой, короче 32 байт / 256 бит или равен шаблонной заглушке). Пример генерации 32-байтного Base64-ключа:
+  - Linux/macOS: `openssl rand -base64 32`
+  - PowerShell: `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)`
+- `JWT_ACCESS_EXPIRATION_SECONDS` — время жизни access-токена в секундах (по умолчанию `900`).
+- `JWT_REFRESH_EXPIRATION_SECONDS` — время жизни refresh-токена в секундах (по умолчанию `604800`).
+- `CORS_ALLOWED_ORIGINS` — список разрешённых origin через запятую (в профиле по умолчанию пуст; в `dev` по умолчанию `http://localhost:5173`; wildcard `*` запрещён).
 
 ## Профили и тестовые данные
 
-- По умолчанию (`application.properties`) Flyway применяет только миграции схемы и базовых справочников из `src/main/resources/db/migration/` — без тестовых пользователей.
-- При включении профиля `dev` (`application-dev.properties`) дополнительно применяются тестовые данные из `src/main/resources/db/dev-seed/` (`V1000__dev_seed.sql`: каталог оборудования, места хранения, тестовые записи и учётные записи с заблокированным `password_hash`).
+- По умолчанию (`application.properties`) Flyway применяет только миграции схемы и базовых справочников из `src/main/resources/db/migration/` — без тестовых пользователей; Swagger/OpenAPI отключён (`springdoc.swagger-ui.enabled=false`, `springdoc.api-docs.enabled=false`).
+- При включении профиля `dev` (`application-dev.properties`) дополнительно применяются тестовые данные из `src/main/resources/db/dev-seed/` (`V1000__dev_seed.sql`: каталог оборудования, места хранения, тестовые записи и учётные записи с заблокированным `password_hash`), а также включается Swagger UI и dev CORS (`http://localhost:5173`).
 - Пароли и секреты не хранятся в репозитории: для локальной разработки они задаются только в локальном `.env` / на этапе инициализации безопасности.
 - Если в локальном томе PostgreSQL ранее уже применялись старые миграции, перед запуском пересоздай том: `docker compose down -v && docker compose up -d`.
