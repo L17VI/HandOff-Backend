@@ -3,6 +3,7 @@ package ru.handoff.config;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,6 +15,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
@@ -21,6 +23,11 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import ru.handoff.repository.UserRepository;
+import ru.handoff.repository.UserRoleRepository;
+import ru.handoff.security.ApiErrorResponseWriter;
+import ru.handoff.security.JwtAuthenticationFilter;
+import ru.handoff.security.JwtService;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
 
@@ -52,7 +59,10 @@ public class SecurityConfig {
     private boolean apiDocsEnabled;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationFilter jwtAuthenticationFilter
+    ) {
         PathPatternRequestMatcher apiMatcher = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
 
         http
@@ -89,9 +99,35 @@ public class SecurityConfig {
                         auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**").permitAll();
                     }
                     auth.anyRequest().authenticated();
-                });
+                })
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    @Bean
+    public JwtAuthenticationFilter jwtAuthenticationFilter(
+            JwtService jwtService,
+            UserRepository userRepository,
+            UserRoleRepository userRoleRepository,
+            ApiErrorResponseWriter apiErrorResponseWriter
+    ) {
+        return new JwtAuthenticationFilter(
+                jwtService,
+                userRepository,
+                userRoleRepository,
+                apiErrorResponseWriter
+        );
+    }
+
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtAuthenticationFilterRegistration(
+            JwtAuthenticationFilter filter
+    ) {
+        // Prevent Spring Boot from also registering the filter outside Spring Security's filter chain.
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

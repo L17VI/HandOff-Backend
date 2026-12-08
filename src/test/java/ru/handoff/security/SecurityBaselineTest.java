@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,11 +21,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.handoff.config.SecurityConfig;
+import ru.handoff.controller.AuthController;
 import ru.handoff.controller.PingController;
 import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.GlobalExceptionHandler;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.exception.UnprocessableEntityException;
+import ru.handoff.repository.UserRepository;
+import ru.handoff.repository.UserRoleRepository;
+import ru.handoff.service.AuthService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -38,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = {PingController.class, SecurityBaselineTest.TestController.class})
+@WebMvcTest(controllers = {PingController.class, AuthController.class, SecurityBaselineTest.TestController.class})
 @Import({
         SecurityConfig.class,
         RestAuthenticationEntryPoint.class,
@@ -62,6 +67,18 @@ class SecurityBaselineTest {
 
     @Autowired
     private RestAccessDeniedHandler restAccessDeniedHandler;
+
+    @MockitoBean
+    private JwtService jwtService;
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private UserRoleRepository userRoleRepository;
+
+    @MockitoBean
+    private AuthService authService;
 
     @Test
     void pingShouldBePublicAndIncludeSecurityHeaders() throws Exception {
@@ -92,16 +109,21 @@ class SecurityBaselineTest {
     @Test
     void authEndpointsShouldBePermittedBySecurityFilterChain() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
+                        .header("Authorization", "Bearer expired-or-stale-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.email").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.password").isNotEmpty());
 
         mockMvc.perform(post("/api/v1/auth/refresh")
+                        .header("Authorization", "Bearer expired-or-stale-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.refreshToken").isNotEmpty());
     }
 
     @Test
