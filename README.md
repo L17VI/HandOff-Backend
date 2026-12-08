@@ -48,10 +48,11 @@ SQL- и sh-скрипты из `docker/postgres/init/` выполняются т
 - `JWT_ACCESS_EXPIRATION_SECONDS` — время жизни access-токена в секундах (по умолчанию `900`).
 - `JWT_REFRESH_EXPIRATION_SECONDS` — время жизни refresh-токена в секундах (по умолчанию `604800`).
 - `CORS_ALLOWED_ORIGINS` — список разрешённых origin через запятую (в профиле по умолчанию пуст; в `dev` по умолчанию `http://localhost:5173`; wildcard `*` запрещён).
+- `DEV_ADMIN_PASSWORD`, `DEV_CURATOR_PASSWORD`, `DEV_TRUSTED_PASSWORD`, `DEV_STUDENT_PASSWORD` — опциональные локальные пароли для тестовых аккаунтов (`admin@handoff.local`, `curator@handoff.local`, `trusted@handoff.local`, `student@handoff.local`), используемые **только** при активном профиле `dev`. По умолчанию оставлены пустыми: пустые переменные оставляют аккаунты заблокированными (`!DISABLED_DEV_ACCOUNT_SET_VIA_ENV!`), а заданные значения должны быть длиной не менее 8 символов и не совпадать со слабыми шаблонными заглушками (инициализатор хэширует их через BCrypt только если в БД ещё стоит маркер блокировки).
 
 ## Профили и тестовые данные
 
 - По умолчанию (`application.properties`) Flyway применяет только миграции схемы и базовых справочников из `src/main/resources/db/migration/` — без тестовых пользователей; Swagger/OpenAPI отключён (`springdoc.swagger-ui.enabled=false`, `springdoc.api-docs.enabled=false`).
-- При включении профиля `dev` (`application-dev.properties`) дополнительно применяются тестовые данные из `src/main/resources/db/dev-seed/` (`V1000__dev_seed.sql`: каталог оборудования, места хранения, тестовые записи и учётные записи с заблокированным `password_hash`), а также включается Swagger UI и dev CORS (`http://localhost:5173`).
-- Пароли и секреты не хранятся в репозитории: для локальной разработки они задаются только в локальном `.env` / на этапе инициализации безопасности.
+- При включении профиля `dev` (`application-dev.properties`) дополнительно применяются тестовые данные из `src/main/resources/db/dev-seed/` (`V1000__dev_seed.sql`: каталог оборудования, места хранения, тестовые записи и учётные записи с заблокированным `password_hash`), включается Swagger UI, dev CORS (`http://localhost:5173`) и `DevAccountPasswordInitializer` для локальной инициализации паролей из `.env`.
+- Пароли и секреты не хранятся в репозитории: для локальной разработки они задаются только в локальном `.env` и никогда не логируются.
 - Если в локальном томе PostgreSQL ранее уже применялись старые миграции, перед запуском пересоздай том: `docker compose down -v && docker compose up -d`.
