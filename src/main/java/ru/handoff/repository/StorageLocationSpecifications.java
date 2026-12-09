@@ -9,14 +9,11 @@ import ru.handoff.entity.StorageLocationType;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Parameterized JPA Criteria specifications for filtering {@link StorageLocationEntity}.
  */
 public final class StorageLocationSpecifications {
-
-    private static final char LIKE_ESCAPE_CHAR = '\\';
 
     private StorageLocationSpecifications() {
     }
@@ -44,16 +41,11 @@ public final class StorageLocationSpecifications {
             String value
     ) {
         if (value != null && !value.isBlank()) {
-            predicates.add(cb.like(cb.lower(field), toContainsLikePattern(value), LIKE_ESCAPE_CHAR));
+            predicates.add(SpecificationSupport.containsIgnoreCase(cb, field, value));
         }
     }
 
     static String toContainsLikePattern(String raw) {
-        String lower = raw.trim().toLowerCase(Locale.ROOT);
-        String escaped = lower
-                .replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_");
-        return "%" + escaped + "%";
+        return SpecificationSupport.toContainsLikePattern(raw);
     }
 }
