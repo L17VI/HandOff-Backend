@@ -170,6 +170,70 @@ class UserAndRoleRepositoryIntegrationTest {
         assertThat(userRoleRepository.findActiveUserRoles(inactiveUser.getId())).isEmpty();
     }
 
+    @Test
+    void shouldSupportExistsByEmailBatchRoleLoadingAndOverlapDetection() {
+        Instant t0 = Instant.parse("2026-12-01T00:00:00Z");
+        Instant t1 = Instant.parse("2026-12-10T00:00:00Z");
+        Instant t2 = Instant.parse("2026-12-20T00:00:00Z");
+
+        UserEntity user1 = createUser("batch1-" + UUID.randomUUID() + "@handoff.local", true);
+        UserEntity user2 = createUser("batch2-" + UUID.randomUUID() + "@handoff.local", false);
+        assertThat(userRepository.existsByEmailIgnoreCase(user1.getEmail().toUpperCase())).isTrue();
+        assertThat(userRepository.existsByEmailIgnoreCase("missing-" + UUID.randomUUID() + "@handoff.local")).isFalse();
+
+        Long event1 = insertTestEvent(user1.getId(), t0);
+        Long event2 = insertTestEvent(user1.getId(), t0);
+
+        RoleEntity studentRole = roleRepository.findByCode(RoleCode.STUDENT).orElseThrow();
+        RoleEntity eventCuratorRole = roleRepository.findByCode(RoleCode.EVENT_CURATOR).orElseThrow();
+
+        saveUserRole(user1, studentRole, null, t0, null, user1.getId());
+        saveUserRole(user1, eventCuratorRole, event1, t0, t1, user1.getId());
+        saveUserRole(user2, studentRole, null, t0, t1, user1.getId());
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<UserRoleEntity> singleUserRoles = userRoleRepository.findAllByUserIdOrderByIdAsc(user1.getId());
+        assertThat(singleUserRoles).hasSize(2);
+        assertThat(singleUserRoles.get(0).getId()).isLessThan(singleUserRoles.get(1).getId());
+        assertThat(entityManager.getEntityManagerFactory().getPersistenceUnitUtil().isLoaded(singleUserRoles.get(0), "role"))
+                .isTrue();
+
+        List<UserRoleEntity> batchRoles = userRoleRepository.findAllByUserIdInOrderByIdAsc(List.of(user1.getId(), user2.getId()));
+        assertThat(batchRoles).hasSize(3);
+        assertThat(batchRoles.get(0).getId()).isLessThan(batchRoles.get(1).getId());
+        assertThat(batchRoles.get(1).getId()).isLessThan(batchRoles.get(2).getId());
+
+        UserRoleEntity loadedWithUserAndRole = userRoleRepository.findByIdWithUserAndRole(singleUserRoles.get(0).getId())
+                .orElseThrow();
+        assertThat(entityManager.getEntityManagerFactory().getPersistenceUnitUtil().isLoaded(loadedWithUserAndRole, "user"))
+                .isTrue();
+        assertThat(entityManager.getEntityManagerFactory().getPersistenceUnitUtil().isLoaded(loadedWithUserAndRole, "role"))
+                .isTrue();
+
+        // Overlapping global open-ended role
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.STUDENT, null, t1, null)).isTrue();
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.STUDENT, null, t1, t2)).isTrue();
+        // Different role on same user -> no overlap
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.CURATOR, null, t0, null)).isFalse();
+
+        // EVENT_CURATOR bounded [t0, t1] on event1:
+        // Touching boundary [t1, t2] must NOT overlap, while [t0, t2] and open-ended [t0, null) DO overlap
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.EVENT_CURATOR, event1, t1, t2)).isFalse();
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.EVENT_CURATOR, event1, t1.minusSeconds(1), t2)).isTrue();
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.EVENT_CURATOR, event1, t0, null)).isTrue();
+        // Different event2 -> no overlap
+        assertThat(userRoleRepository.existsOverlappingRoleAssignment(
+                user1.getId(), RoleCode.EVENT_CURATOR, event2, t0, t1)).isFalse();
+    }
+
     private UserEntity createUser(String email, boolean active) {
         UserEntity user = new UserEntity();
         user.setEmail(email);
