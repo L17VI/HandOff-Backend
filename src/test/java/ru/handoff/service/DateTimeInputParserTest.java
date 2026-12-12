@@ -16,6 +16,10 @@ class DateTimeInputParserTest {
                 .isEqualTo(Instant.parse("2026-12-10T09:00:00Z"));
         assertThat(DateTimeInputParser.parseRequiredEndDate(" 2026-12-10T19:30:00+03:00 ", "endDate"))
                 .isEqualTo(Instant.parse("2026-12-10T16:30:00Z"));
+        assertThat(DateTimeInputParser.parseOptionalStartDate("2026-12-10T10:15:00Z", "freeFrom"))
+                .isEqualTo(Instant.parse("2026-12-10T10:15:00Z"));
+        assertThat(DateTimeInputParser.parseOptionalEndDate(" 2026-12-10T20:00:00+02:00 ", "freeTo"))
+                .isEqualTo(Instant.parse("2026-12-10T18:00:00Z"));
         assertThat(DateTimeInputParser.parseOptionalRangeStart("2026-12-10T04:00:00-05:00", "dateFrom"))
                 .isEqualTo(Instant.parse("2026-12-10T09:00:00Z"));
         assertThat(DateTimeInputParser.parseOptionalRangeEnd("2026-12-10T18:15:30.250Z", "dateTo"))
@@ -28,6 +32,10 @@ class DateTimeInputParserTest {
                 .isEqualTo(Instant.parse("2026-12-10T09:00:00Z"));
         assertThat(DateTimeInputParser.parseRequiredEndDate(" 2026-12-10 ", "endDate"))
                 .isEqualTo(Instant.parse("2026-12-10T18:00:00Z"));
+        assertThat(DateTimeInputParser.parseOptionalStartDate("2026-12-10", "freeFrom"))
+                .isEqualTo(Instant.parse("2026-12-10T09:00:00Z"));
+        assertThat(DateTimeInputParser.parseOptionalEndDate(" 2026-12-10 ", "freeTo"))
+                .isEqualTo(Instant.parse("2026-12-10T18:00:00Z"));
         assertThat(DateTimeInputParser.parseOptionalRangeStart("2026-12-10", "dateFrom"))
                 .isEqualTo(Instant.parse("2026-12-10T00:00:00Z"));
         assertThat(DateTimeInputParser.parseOptionalRangeEnd("2026-12-10", "dateTo"))
@@ -36,6 +44,10 @@ class DateTimeInputParserTest {
 
     @Test
     void shouldHandleNullOrBlankInputsAccordingToRequiredness() {
+        assertThat(DateTimeInputParser.parseOptionalStartDate(null, "freeFrom")).isNull();
+        assertThat(DateTimeInputParser.parseOptionalStartDate("   ", "freeFrom")).isNull();
+        assertThat(DateTimeInputParser.parseOptionalEndDate(null, "freeTo")).isNull();
+        assertThat(DateTimeInputParser.parseOptionalEndDate("   ", "freeTo")).isNull();
         assertThat(DateTimeInputParser.parseOptionalRangeStart(null, "dateFrom")).isNull();
         assertThat(DateTimeInputParser.parseOptionalRangeEnd("   ", "dateTo")).isNull();
 
