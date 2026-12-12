@@ -1,0 +1,97 @@
+package ru.handoff.service;
+
+import ru.handoff.entity.BookingSettingEntity;
+import ru.handoff.entity.EquipmentModelEntity;
+import ru.handoff.repository.BookingSettingRepository;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Shared package-private helper computing effective booking day/hour limits
+ * for equipment models without N+1 queries against {@code booking_settings}.
+ */
+final class EffectiveBookingLimitsResolver {
+
+    static final String DEFAULT_MAX_BOOKING_DAYS_KEY = "default_max_booking_days";
+    static final String DEFAULT_MIN_ADVANCE_HOURS_KEY = "default_min_advance_hours";
+    static final int FALLBACK_MAX_BOOKING_DAYS = 14;
+    static final int FALLBACK_MIN_ADVANCE_HOURS = 0;
+
+    private EffectiveBookingLimitsResolver() {
+    }
+
+    static DefaultBookingLimits loadDefaultLimits(
+            BookingSettingRepository bookingSettingRepository,
+            Collection<EquipmentModelEntity> models
+    ) {
+        Objects.requireNonNull(bookingSettingRepository, "bookingSettingRepository must not be null");
+        Objects.requireNonNull(models, "models must not be null");
+
+        boolean needMaxDays = models.stream().anyMatch(m -> m.getMaxBookingDaysOverride() == null);
+        boolean needMinHours = models.stream().anyMatch(m -> m.getMinAdvanceHoursOverride() == null);
+
+        List<String> keysToLoad = new ArrayList<>(2);
+        if (needMaxDays) {
+            keysToLoad.add(DEFAULT_MAX_BOOKING_DAYS_KEY);
+        }
+        if (needMinHours) {
+            keysToLoad.add(DEFAULT_MIN_ADVANCE_HOURS_KEY);
+        }
+
+        if (keysToLoad.isEmpty()) {
+            return new DefaultBookingLimits(FALLBACK_MAX_BOOKING_DAYS, FALLBACK_MIN_ADVANCE_HOURS);
+        }
+
+        Map<String, BookingSettingEntity> settingsByKey = bookingSettingRepository.findAllById(keysToLoad).stream()
+                .collect(Collectors.toMap(
+                        BookingSettingEntity::getSettingKey,
+                        Function.identity(),
+                        (first, second) -> first
+                ));
+
+        int defaultMaxDays = needMaxDays
+                ? parseSettingInt(settingsByKey.get(DEFAULT_MAX_BOOKING_DAYS_KEY), FALLBACK_MAX_BOOKING_DAYS, 1)
+                : FALLBACK_MAX_BOOKING_DAYS;
+        int defaultMinHours = needMinHours
+                ? parseSettingInt(settingsByKey.get(DEFAULT_MIN_ADVANCE_HOURS_KEY), FALLBACK_MIN_ADVANCE_HOURS, 0)
+                : FALLBACK_MIN_ADVANCE_HOURS;
+
+        return new DefaultBookingLimits(defaultMaxDays, defaultMinHours);
+    }
+
+    static EffectiveLimits resolve(EquipmentModelEntity model, DefaultBookingLimits defaults) {
+        Objects.requireNonNull(model, "model must not be null");
+        Objects.requireNonNull(defaults, "defaults must not be null");
+        int effectiveMaxDays = model.getMaxBookingDaysOverride() != null
+                ? model.getMaxBookingDaysOverride()
+                : defaults.maxBookingDays();
+        int effectiveMinHours = model.getMinAdvanceHoursOverride() != null
+                ? model.getMinAdvanceHoursOverride()
+                : defaults.minAdvanceHours();
+        return new EffectiveLimits(effectiveMaxDays, effectiveMinHours);
+    }
+
+    private static int parseSettingInt(BookingSettingEntity setting, int fallback, int minValid) {
+        if (setting == null || setting.getSettingValue() == null) {
+            return fallback;
+        }
+        try {
+            int parsed = Integer.parseInt(setting.getSettingValue().trim());
+            return parsed >= minValid ? parsed : fallback;
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    record DefaultBookingLimits(int maxBookingDays, int minAdvanceHours) {
+    }
+
+    record EffectiveLimits(int maxBookingDays, int minAdvanceHours) {
+    }
+}
