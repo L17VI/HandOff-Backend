@@ -7,29 +7,76 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.handoff.config.OpenApiConfig;
 import ru.handoff.dto.CreateEquipmentModelRequest;
+import ru.handoff.dto.EquipmentModelDetailDto;
 import ru.handoff.dto.EquipmentModelDto;
 import ru.handoff.dto.UpdateEquipmentModelRequest;
+import ru.handoff.exception.UnauthorizedException;
+import ru.handoff.security.AuthenticatedUserPrincipal;
+import ru.handoff.service.EquipmentCatalogService;
 import ru.handoff.service.EquipmentModelService;
 
+import java.util.List;
+
 /**
- * Administrative endpoints for creating and updating equipment model catalog cards.
+ * Endpoints for browsing the equipment catalog, reading detailed model cards,
+ * and administratively creating/updating equipment models.
  */
 @RestController
 @RequestMapping("/api/v1/equipment-models")
 @RequiredArgsConstructor
-@Tag(name = "Equipment Models", description = "Управление карточками моделей оборудования")
+@Tag(name = "Equipment Models", description = "Каталог моделей оборудования и управление карточками моделей")
 public class EquipmentModelController {
 
     private final EquipmentModelService equipmentModelService;
+    private final EquipmentCatalogService equipmentCatalogService;
+
+    @GetMapping
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Получить каталог моделей оборудования с фильтрацией и проверкой доступности",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public List<EquipmentModelDetailDto> getEquipmentModels(
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) Long taskTypeId,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "false") boolean includeBlocked,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return equipmentCatalogService.getCatalog(
+                categoryId, taskTypeId, startDate, endDate, search, includeBlocked, principal);
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Получить детальную карточку модели оборудования",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EquipmentModelDetailDto getEquipmentModelById(
+            @PathVariable Long id,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
+    ) {
+        return equipmentCatalogService.getModelDetails(id, startDate, endDate);
+    }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

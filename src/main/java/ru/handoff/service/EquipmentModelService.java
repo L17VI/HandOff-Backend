@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.handoff.dto.CreateEquipmentModelRequest;
 import ru.handoff.dto.EquipmentModelDto;
 import ru.handoff.dto.UpdateEquipmentModelRequest;
-import ru.handoff.entity.BookingSettingEntity;
 import ru.handoff.entity.EquipmentCategoryEntity;
 import ru.handoff.entity.EquipmentModelEntity;
 import ru.handoff.entity.TaskTypeEntity;
@@ -18,7 +17,6 @@ import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.TaskTypeRepository;
 import tools.jackson.databind.ObjectMapper;
 
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +31,6 @@ import java.util.stream.Collectors;
  */
 @Service
 public class EquipmentModelService {
-
-    static final String DEFAULT_MAX_BOOKING_DAYS_KEY = "default_max_booking_days";
-    static final String DEFAULT_MIN_ADVANCE_HOURS_KEY = "default_min_advance_hours";
-    static final int FALLBACK_MAX_BOOKING_DAYS = 14;
-    static final int FALLBACK_MIN_ADVANCE_HOURS = 0;
 
     private static final int MAX_NAME_LENGTH = 255;
     private static final int MAX_BRAND_LENGTH = 100;
@@ -210,53 +203,12 @@ public class EquipmentModelService {
     }
 
     private EquipmentModelDto toDto(EquipmentModelEntity entity) {
-        Integer maxDaysOverride = entity.getMaxBookingDaysOverride();
-        Integer minHoursOverride = entity.getMinAdvanceHoursOverride();
+        EffectiveBookingLimitsResolver.DefaultBookingLimits defaults =
+                EffectiveBookingLimitsResolver.loadDefaultLimits(bookingSettingRepository, List.of(entity));
+        EffectiveBookingLimitsResolver.EffectiveLimits limits =
+                EffectiveBookingLimitsResolver.resolve(entity, defaults);
 
-        List<String> keysToLoad = new ArrayList<>(2);
-        if (maxDaysOverride == null) {
-            keysToLoad.add(DEFAULT_MAX_BOOKING_DAYS_KEY);
-        }
-        if (minHoursOverride == null) {
-            keysToLoad.add(DEFAULT_MIN_ADVANCE_HOURS_KEY);
-        }
-
-        Map<String, BookingSettingEntity> settingsByKey = Map.of();
-        if (!keysToLoad.isEmpty()) {
-            settingsByKey = bookingSettingRepository.findAllById(keysToLoad).stream()
-                    .collect(Collectors.toMap(
-                            BookingSettingEntity::getSettingKey,
-                            Function.identity(),
-                            (first, second) -> first
-                    ));
-        }
-
-        int effectiveMaxBookingDays = maxDaysOverride != null
-                ? maxDaysOverride
-                : parseSettingInt(
-                        settingsByKey.get(DEFAULT_MAX_BOOKING_DAYS_KEY),
-                        FALLBACK_MAX_BOOKING_DAYS,
-                        1);
-        int effectiveMinAdvanceHours = minHoursOverride != null
-                ? minHoursOverride
-                : parseSettingInt(
-                        settingsByKey.get(DEFAULT_MIN_ADVANCE_HOURS_KEY),
-                        FALLBACK_MIN_ADVANCE_HOURS,
-                        0);
-
-        return EquipmentModelDto.from(entity, effectiveMaxBookingDays, effectiveMinAdvanceHours);
-    }
-
-    private static int parseSettingInt(BookingSettingEntity setting, int fallback, int minValid) {
-        if (setting == null || setting.getSettingValue() == null) {
-            return fallback;
-        }
-        try {
-            int parsed = Integer.parseInt(setting.getSettingValue().trim());
-            return parsed >= minValid ? parsed : fallback;
-        } catch (NumberFormatException ex) {
-            return fallback;
-        }
+        return EquipmentModelDto.from(entity, limits.maxBookingDays(), limits.minAdvanceHours());
     }
 
     private record EquipmentModelCommand(
