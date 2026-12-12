@@ -48,6 +48,14 @@ public final class DateTimeInputParser {
         return parseRequired(raw, DEFAULT_WORKDAY_END, fieldName);
     }
 
+    public static Instant parseOptionalStartDate(String raw, String paramName) {
+        return parseOptional(raw, DEFAULT_WORKDAY_START, paramName);
+    }
+
+    public static Instant parseOptionalEndDate(String raw, String paramName) {
+        return parseOptional(raw, DEFAULT_WORKDAY_END, paramName);
+    }
+
     public static Instant parseOptionalRangeStart(String raw, String paramName) {
         return parseOptional(raw, RANGE_START_TIME, paramName);
     }
