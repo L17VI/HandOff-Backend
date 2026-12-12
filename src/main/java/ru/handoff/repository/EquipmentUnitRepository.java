@@ -1,0 +1,53 @@
+package ru.handoff.repository;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import ru.handoff.entity.EquipmentUnitEntity;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Spring Data repository for {@link EquipmentUnitEntity} with dynamic Criteria filtering,
+ * eager association graphs, and parameterized booking occupancy queries.
+ */
+public interface EquipmentUnitRepository
+        extends JpaRepository<EquipmentUnitEntity, Long>, JpaSpecificationExecutor<EquipmentUnitEntity> {
+
+    @Override
+    @EntityGraph(attributePaths = {"model", "storageLocation"})
+    List<EquipmentUnitEntity> findAll(Specification<EquipmentUnitEntity> spec, Sort sort);
+
+    @EntityGraph(attributePaths = {"model", "storageLocation"})
+    Optional<EquipmentUnitEntity> findWithDetailsById(Long id);
+
+    boolean existsByInventoryNumberIgnoreCase(String inventoryNumber);
+
+    boolean existsByInventoryNumberIgnoreCaseAndIdNot(String inventoryNumber, Long id);
+
+    /**
+     * Finds identifiers of physical units reserved by active requests overlapping {@code [rangeStart, rangeEnd)}.
+     */
+    @Query(
+            value = """
+                    SELECT DISTINCT riu.unit_id
+                    FROM request_item_units riu
+                    JOIN request_items ri ON ri.id = riu.request_item_id
+                    JOIN requests r ON r.id = ri.request_id
+                    WHERE r.status IN ('APPROVED', 'ISSUED', 'OVERDUE')
+                      AND r.start_date < :rangeEnd
+                      AND r.end_date > :rangeStart
+                    """,
+            nativeQuery = true
+    )
+    List<Long> findOccupiedUnitIds(
+            @Param("rangeStart") Instant rangeStart,
+            @Param("rangeEnd") Instant rangeEnd
+    );
+}
