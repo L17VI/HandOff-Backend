@@ -29,28 +29,17 @@ public record EquipmentRecommendationDto(
 ) {
 
     public static EquipmentRecommendationDto from(EquipmentRecommendationEntity entity) {
-        Objects.requireNonNull(entity, "equipmentRecommendation entity must not be null");
+        RecommendationSourceType sourceType = resolveSourceType(entity);
         EquipmentCategoryEntity sourceCategory = entity.getSourceCategory();
         EquipmentModelEntity sourceModel = entity.getSourceModel();
         EquipmentModelEntity recommendedModel = Objects.requireNonNull(
                 entity.getRecommendedModel(), "recommendedModel must not be null");
 
-        boolean hasCategory = sourceCategory != null;
-        boolean hasModel = sourceModel != null;
-        if (hasCategory == hasModel) {
-            throw new IllegalStateException(
-                    "Recommendation must have exactly one of sourceCategory or sourceModel");
-        }
-
-        RecommendationSourceType sourceType = hasModel
-                ? RecommendationSourceType.MODEL
-                : RecommendationSourceType.CATEGORY;
-
         return new EquipmentRecommendationDto(
                 entity.getId(),
                 sourceType,
-                hasCategory ? sourceCategory.getId() : null,
-                hasModel ? sourceModel.getId() : null,
+                sourceCategory != null ? sourceCategory.getId() : null,
+                sourceModel != null ? sourceModel.getId() : null,
                 recommendedModel.getId(),
                 recommendedModel.getName(),
                 entity.getRecommendedQuantity(),
@@ -58,5 +47,16 @@ public record EquipmentRecommendationDto(
                 entity.getNote(),
                 entity.getCreatedAt()
         );
+    }
+
+    static RecommendationSourceType resolveSourceType(EquipmentRecommendationEntity entity) {
+        Objects.requireNonNull(entity, "equipmentRecommendation entity must not be null");
+        boolean hasCategory = entity.getSourceCategory() != null;
+        boolean hasModel = entity.getSourceModel() != null;
+        if (hasCategory == hasModel) {
+            throw new IllegalStateException(
+                    "Recommendation must have exactly one of sourceCategory or sourceModel");
+        }
+        return hasModel ? RecommendationSourceType.MODEL : RecommendationSourceType.CATEGORY;
     }
 }

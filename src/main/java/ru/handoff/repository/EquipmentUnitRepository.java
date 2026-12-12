@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import ru.handoff.entity.EquipmentUnitEntity;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,22 @@ public interface EquipmentUnitRepository
 
     @EntityGraph(attributePaths = {"model", "storageLocation"})
     Optional<EquipmentUnitEntity> findWithDetailsById(Long id);
+
+    /**
+     * Batch-loads all working, unblocked physical units with their storage locations for the given model IDs.
+     */
+    @Query("""
+            SELECT u
+            FROM EquipmentUnitEntity u
+            JOIN FETCH u.storageLocation
+            WHERE u.model.id IN :modelIds
+              AND u.conditionStatus = ru.handoff.entity.ConditionStatus.WORKING
+              AND u.isBookingBlocked = false
+            ORDER BY u.id ASC
+            """)
+    List<EquipmentUnitEntity> findWorkingUnblockedWithLocationByModelIds(
+            @Param("modelIds") Collection<Long> modelIds
+    );
 
     boolean existsByInventoryNumberIgnoreCase(String inventoryNumber);
 

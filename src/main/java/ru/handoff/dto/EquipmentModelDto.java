@@ -3,13 +3,8 @@ package ru.handoff.dto;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.handoff.entity.EquipmentModelEntity;
-import ru.handoff.entity.TaskTypeEntity;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -38,7 +33,7 @@ public record EquipmentModelDto(
 ) {
 
     public EquipmentModelDto {
-        specs = copyMapUnmodifiable(specs);
+        specs = EquipmentModelDtoSupport.copyMapUnmodifiable(specs);
         allowedTaskTypes = allowedTaskTypes == null ? List.of() : List.copyOf(allowedTaskTypes);
     }
 
@@ -48,14 +43,8 @@ public record EquipmentModelDto(
             int effectiveMinAdvanceHours
     ) {
         Objects.requireNonNull(entity, "equipmentModel entity must not be null");
-        List<TaskTypeSummaryDto> taskTypes = entity.getAllowedTaskTypes() == null
-                ? List.of()
-                : entity.getAllowedTaskTypes().stream()
-                        .sorted(Comparator.comparing(
-                                TaskTypeEntity::getId,
-                                Comparator.nullsLast(Comparator.naturalOrder())))
-                        .map(TaskTypeSummaryDto::from)
-                        .toList();
+        List<TaskTypeSummaryDto> taskTypes =
+                EquipmentModelDtoSupport.mapAllowedTaskTypes(entity.getAllowedTaskTypes());
         return new EquipmentModelDto(
                 entity.getId(),
                 entity.getName(),
@@ -73,35 +62,5 @@ public record EquipmentModelDto(
                 taskTypes,
                 entity.getCreatedAt()
         );
-    }
-
-    private static Map<String, Object> copyMapUnmodifiable(Map<?, ?> source) {
-        if (source == null || source.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, Object> copy = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : source.entrySet()) {
-            if (entry.getKey() != null) {
-                copy.put(String.valueOf(entry.getKey()), copyValueUnmodifiable(entry.getValue()));
-            }
-        }
-        return Collections.unmodifiableMap(copy);
-    }
-
-    private static Object copyValueUnmodifiable(Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof Map<?, ?> nestedMap) {
-            return copyMapUnmodifiable(nestedMap);
-        }
-        if (value instanceof List<?> nestedList) {
-            List<Object> copy = new ArrayList<>(nestedList.size());
-            for (Object item : nestedList) {
-                copy.add(copyValueUnmodifiable(item));
-            }
-            return Collections.unmodifiableList(copy);
-        }
-        return value;
     }
 }
