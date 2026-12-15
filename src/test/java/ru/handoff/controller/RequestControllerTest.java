@@ -13,10 +13,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import ru.handoff.config.SecurityConfig;
+import ru.handoff.dto.ApproveRequestRequest;
 import ru.handoff.dto.AssignedUnitDto;
 import ru.handoff.dto.AssignedUnitStorageLocationDto;
 import ru.handoff.dto.CreateRequestItemRequest;
 import ru.handoff.dto.CreateRequestRequest;
+import ru.handoff.dto.RejectRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
 import ru.handoff.dto.RequestEventSummaryDto;
 import ru.handoff.dto.RequestItemDto;
@@ -42,6 +44,7 @@ import ru.handoff.security.JwtService;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
 import ru.handoff.service.RequestReadService;
+import ru.handoff.service.RequestReviewService;
 import ru.handoff.service.RequestService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -94,6 +97,9 @@ class RequestControllerTest {
     private RequestReadService requestReadService;
 
     @MockitoBean
+    private RequestReviewService requestReviewService;
+
+    @MockitoBean
     private JwtService jwtService;
 
     @MockitoBean
@@ -114,6 +120,16 @@ class RequestControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
 
+        mockMvc.perform(post("/api/v1/requests/104/approve"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(post("/api/v1/requests/104/reject")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"Причина\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
         mockMvc.perform(post("/api/v1/requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validJson))
@@ -128,7 +144,91 @@ class RequestControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 
-        verifyNoInteractions(requestService, requestReadService);
+        verifyNoInteractions(requestService, requestReadService, requestReviewService);
+    }
+
+    @Test
+    void approveAndRejectShouldEnforceRoleAndValidationAndAllowEmptyApproveBody() throws Exception {
+        AuthenticatedUserPrincipal student = principal(7L, RoleCode.STUDENT, null);
+        AuthenticatedUserPrincipal curator = principal(8L, RoleCode.CURATOR, null);
+
+        // STUDENT -> 403 on approve and reject
+        mockMvc.perform(post("/api/v1/requests/104/approve")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(post("/api/v1/requests/104/reject")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"Причина\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // Blank rejectionReason -> 400 before calling service
+        mockMvc.perform(post("/api/v1/requests/104/reject")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.rejectionReason").isNotEmpty());
+
+        verifyNoInteractions(requestReviewService);
+
+        RequestDetailDto approvedDto = new RequestDetailDto(
+                104L,
+                new RequestUserSummaryDto(7L, "Иван", false),
+                null,
+                null,
+                "Защита",
+                "D412",
+                null,
+                UsageLocationType.UNIVERSITY_BUILDING,
+                Instant.parse("2026-12-20T09:00:00Z"),
+                Instant.parse("2026-12-20T18:00:00Z"),
+                RequestStatus.APPROVED,
+                false,
+                false,
+                false,
+                false,
+                8L,
+                Instant.parse("2026-12-15T12:00:00Z"),
+                null,
+                null,
+                null,
+                null,
+                null,
+                Instant.parse("2026-12-15T10:00:00Z"),
+                List.of(),
+                List.of(),
+                List.of()
+        );
+        when(requestReviewService.approveRequest(eq(104L), eq(null), eq(curator))).thenReturn(approvedDto);
+        when(requestReviewService.approveRequest(eq(104L), any(ApproveRequestRequest.class), eq(curator)))
+                .thenReturn(approvedDto);
+        when(requestReviewService.rejectRequest(eq(104L), any(RejectRequestRequest.class), eq(curator)))
+                .thenReturn(approvedDto);
+
+        // POST /approve without body -> 200
+        mockMvc.perform(post("/api/v1/requests/104/approve")
+                        .with(authentication(authFor(curator))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        // POST /approve with manual unitAssignments -> 200
+        mockMvc.perform(post("/api/v1/requests/104/approve")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitAssignments\":[{\"requestItemId\":201,\"unitIds\":[31]}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        // POST /reject with valid reason -> 200
+        mockMvc.perform(post("/api/v1/requests/104/reject")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"Нет оборудования\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

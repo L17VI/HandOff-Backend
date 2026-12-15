@@ -47,12 +47,10 @@ import ru.handoff.security.JwtService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -66,8 +64,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Transactional
 class RequestReadIntegrationTest {
-
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     @Autowired
     private MockMvc mockMvc;
@@ -108,10 +104,7 @@ class RequestReadIntegrationTest {
 
     @DynamicPropertySource
     static void registerDynamicProperties(DynamicPropertyRegistry registry) {
-        byte[] keyBytes = new byte[32];
-        SECURE_RANDOM.nextBytes(keyBytes);
-        String ephemeralSecret = Base64.getEncoder().encodeToString(keyBytes);
-        registry.add("app.jwt.secret", () -> ephemeralSecret);
+        RequestIntegrationTestSupport.registerProperties(registry);
     }
 
     @Test
