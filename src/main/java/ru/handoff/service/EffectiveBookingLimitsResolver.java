@@ -20,8 +20,19 @@ final class EffectiveBookingLimitsResolver {
 
     static final String DEFAULT_MAX_BOOKING_DAYS_KEY = "default_max_booking_days";
     static final String DEFAULT_MIN_ADVANCE_HOURS_KEY = "default_min_advance_hours";
+    static final String ADMIN_HOME_MIN_ADVANCE_HOURS_KEY = "admin_home_min_advance_hours";
+    static final String UNIVERSITY_PASS_MAX_DAYS_KEY = "university_pass_max_days";
     static final int FALLBACK_MAX_BOOKING_DAYS = 14;
     static final int FALLBACK_MIN_ADVANCE_HOURS = 0;
+    static final int FALLBACK_ADMIN_HOME_MIN_ADVANCE_HOURS = 24;
+    static final int FALLBACK_UNIVERSITY_PASS_MAX_DAYS = 5;
+
+    private static final List<String> ALL_RULE_SETTING_KEYS = List.of(
+            DEFAULT_MAX_BOOKING_DAYS_KEY,
+            DEFAULT_MIN_ADVANCE_HOURS_KEY,
+            ADMIN_HOME_MIN_ADVANCE_HOURS_KEY,
+            UNIVERSITY_PASS_MAX_DAYS_KEY
+    );
 
     private EffectiveBookingLimitsResolver() {
     }
@@ -48,12 +59,7 @@ final class EffectiveBookingLimitsResolver {
             return new DefaultBookingLimits(FALLBACK_MAX_BOOKING_DAYS, FALLBACK_MIN_ADVANCE_HOURS);
         }
 
-        Map<String, BookingSettingEntity> settingsByKey = bookingSettingRepository.findAllById(keysToLoad).stream()
-                .collect(Collectors.toMap(
-                        BookingSettingEntity::getSettingKey,
-                        Function.identity(),
-                        (first, second) -> first
-                ));
+        Map<String, BookingSettingEntity> settingsByKey = loadSettingsMap(bookingSettingRepository, keysToLoad);
 
         int defaultMaxDays = needMaxDays
                 ? parseSettingInt(settingsByKey.get(DEFAULT_MAX_BOOKING_DAYS_KEY), FALLBACK_MAX_BOOKING_DAYS, 1)
@@ -63,6 +69,39 @@ final class EffectiveBookingLimitsResolver {
                 : FALLBACK_MIN_ADVANCE_HOURS;
 
         return new DefaultBookingLimits(defaultMaxDays, defaultMinHours);
+    }
+
+    static BookingRuleSettings loadBookingRuleSettings(BookingSettingRepository bookingSettingRepository) {
+        Objects.requireNonNull(bookingSettingRepository, "bookingSettingRepository must not be null");
+        Map<String, BookingSettingEntity> settingsByKey =
+                loadSettingsMap(bookingSettingRepository, ALL_RULE_SETTING_KEYS);
+
+        int defaultMaxDays = parseSettingInt(
+                settingsByKey.get(DEFAULT_MAX_BOOKING_DAYS_KEY), FALLBACK_MAX_BOOKING_DAYS, 1);
+        int defaultMinHours = parseSettingInt(
+                settingsByKey.get(DEFAULT_MIN_ADVANCE_HOURS_KEY), FALLBACK_MIN_ADVANCE_HOURS, 0);
+        int adminHomeMinHours = parseSettingInt(
+                settingsByKey.get(ADMIN_HOME_MIN_ADVANCE_HOURS_KEY), FALLBACK_ADMIN_HOME_MIN_ADVANCE_HOURS, 0);
+        int universityPassMaxDays = parseSettingInt(
+                settingsByKey.get(UNIVERSITY_PASS_MAX_DAYS_KEY), FALLBACK_UNIVERSITY_PASS_MAX_DAYS, 1);
+
+        return new BookingRuleSettings(
+                new DefaultBookingLimits(defaultMaxDays, defaultMinHours),
+                adminHomeMinHours,
+                universityPassMaxDays
+        );
+    }
+
+    private static Map<String, BookingSettingEntity> loadSettingsMap(
+            BookingSettingRepository bookingSettingRepository,
+            List<String> keys
+    ) {
+        return bookingSettingRepository.findAllById(keys).stream()
+                .collect(Collectors.toMap(
+                        BookingSettingEntity::getSettingKey,
+                        Function.identity(),
+                        (first, second) -> first
+                ));
     }
 
     static EffectiveLimits resolve(EquipmentModelEntity model, DefaultBookingLimits defaults) {
@@ -93,5 +132,12 @@ final class EffectiveBookingLimitsResolver {
     }
 
     record EffectiveLimits(int maxBookingDays, int minAdvanceHours) {
+    }
+
+    record BookingRuleSettings(
+            DefaultBookingLimits defaultLimits,
+            int adminHomeMinAdvanceHours,
+            int universityPassMaxDays
+    ) {
     }
 }

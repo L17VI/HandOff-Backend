@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.handoff.entity.RoleCode;
+import ru.handoff.entity.UserEntity;
 import ru.handoff.entity.UserRoleEntity;
 
 import java.time.Instant;
@@ -94,4 +95,52 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             @Param("validFrom") Instant validFrom,
             @Param("validUntil") Instant validUntil
     );
+
+    /**
+     * Finds distinct active users holding an active {@code ADMIN} or {@code CURATOR} role at {@code now}.
+     */
+    @Query("""
+            SELECT DISTINCT u
+            FROM UserRoleEntity ur
+            JOIN ur.user u
+            JOIN ur.role r
+            WHERE u.isActive = true
+              AND ur.validFrom <= :now
+              AND (ur.validUntil IS NULL OR ur.validUntil >= :now)
+              AND r.code IN (ru.handoff.entity.RoleCode.ADMIN, ru.handoff.entity.RoleCode.CURATOR)
+            ORDER BY u.id ASC
+            """)
+    List<UserEntity> findActiveGlobalNotificationRecipients(@Param("now") Instant now);
+
+    /**
+     * Finds distinct active users holding an active {@code ADMIN}, {@code CURATOR}, or matching
+     * {@code EVENT_CURATOR} role for {@code eventId} at {@code now}.
+     */
+    @Query("""
+            SELECT DISTINCT u
+            FROM UserRoleEntity ur
+            JOIN ur.user u
+            JOIN ur.role r
+            WHERE u.isActive = true
+              AND ur.validFrom <= :now
+              AND (ur.validUntil IS NULL OR ur.validUntil >= :now)
+              AND (
+                    r.code IN (ru.handoff.entity.RoleCode.ADMIN, ru.handoff.entity.RoleCode.CURATOR)
+                    OR (r.code = ru.handoff.entity.RoleCode.EVENT_CURATOR AND ur.eventId = :eventId)
+              )
+            ORDER BY u.id ASC
+            """)
+    List<UserEntity> findActiveEventNotificationRecipients(
+            @Param("eventId") Long eventId,
+            @Param("now") Instant now
+    );
+
+    /**
+     * Finds distinct active recipients for {@code NEW_REQUEST} notifications at {@code now}.
+     */
+    default List<UserEntity> findActiveNewRequestNotificationRecipients(Long eventId, Instant now) {
+        return eventId == null
+                ? findActiveGlobalNotificationRecipients(now)
+                : findActiveEventNotificationRecipients(eventId, now);
+    }
 }

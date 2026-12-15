@@ -1,0 +1,137 @@
+package ru.handoff.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import ru.handoff.entity.EventEntity;
+import ru.handoff.entity.NotificationEntity;
+import ru.handoff.entity.NotificationType;
+import ru.handoff.entity.RequestEntity;
+import ru.handoff.entity.RequestStatus;
+import ru.handoff.entity.UserEntity;
+import ru.handoff.repository.NotificationRepository;
+import ru.handoff.repository.UserRoleRepository;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class NotificationDispatchServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-15T10:00:00Z");
+
+    @Mock
+    private UserRoleRepository userRoleRepository;
+
+    @Mock
+    private NotificationRepository notificationRepository;
+
+    private NotificationDispatchService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new NotificationDispatchService(
+                userRoleRepository,
+                notificationRepository,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
+        );
+    }
+
+    @Test
+    void shouldSkipNonPendingRequests() {
+        RequestEntity approved = new RequestEntity();
+        approved.setId(10L);
+        approved.setStatus(RequestStatus.APPROVED);
+
+        service.dispatchNewRequestNotifications(approved);
+
+        verifyNoInteractions(userRoleRepository, notificationRepository);
+    }
+
+    @Test
+    void shouldDeduplicateRecipientsAndCreateUnreadNewRequestNotificationsWithEvent() {
+        UserEntity requester = user(7L, "Иван Студентов", true);
+        EventEntity event = new EventEntity();
+        event.setId(3L);
+        event.setTitle("День открытых дверей");
+
+        RequestEntity request = new RequestEntity();
+        request.setId(104L);
+        request.setUser(requester);
+        request.setEvent(event);
+        request.setStartDate(Instant.parse("2026-12-20T09:00:00Z"));
+        request.setEndDate(Instant.parse("2026-12-20T18:00:00Z"));
+        request.setPurpose("Выставка проектов");
+        request.setStatus(RequestStatus.PENDING);
+
+        UserEntity admin = user(1L, "Админ", true);
+        UserEntity curatorAndEventCurator = user(2L, "Куратор", true);
+        UserEntity duplicateCurator = user(2L, "Куратор", true);
+        UserEntity inactiveShouldBeSkipped = user(99L, "Отключен", false);
+
+        when(userRoleRepository.findActiveNewRequestNotificationRecipients(3L, FIXED_NOW))
+                .thenReturn(List.of(admin, curatorAndEventCurator, duplicateCurator, inactiveShouldBeSkipped));
+
+        service.dispatchNewRequestNotifications(request);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<NotificationEntity>> captor = ArgumentCaptor.forClass(List.class);
+        verify(notificationRepository).saveAll(captor.capture());
+
+        List<NotificationEntity> saved = captor.getValue();
+        assertThat(saved).hasSize(2);
+        assertThat(saved).extracting(n -> n.getUser().getId()).containsExactly(1L, 2L);
+        assertThat(saved).allSatisfy(n -> {
+            assertThat(n.getRequest()).isSameAs(request);
+            assertThat(n.getNotificationType()).isEqualTo(NotificationType.NEW_REQUEST);
+            assertThat(n.isRead()).isFalse();
+            assertThat(n.getReadAt()).isNull();
+            assertThat(n.getCreatedAt()).isEqualTo(FIXED_NOW);
+            assertThat(n.getTitle()).contains("#104").hasSizeLessThanOrEqualTo(255);
+            assertThat(n.getMessage())
+                    .contains("Иван Студентов")
+                    .contains("День открытых дверей")
+                    .contains("Выставка проектов");
+        });
+    }
+
+    @Test
+    void shouldHandleNullEventAndNoRecipientsWithoutSaving() {
+        UserEntity requester = user(7L, "Иван", true);
+        RequestEntity request = new RequestEntity();
+        request.setId(105L);
+        request.setUser(requester);
+        request.setEvent(null);
+        request.setStartDate(Instant.parse("2026-12-20T09:00:00Z"));
+        request.setEndDate(Instant.parse("2026-12-20T18:00:00Z"));
+        request.setPurpose("Тестирование");
+        request.setStatus(RequestStatus.PENDING);
+
+        when(userRoleRepository.findActiveNewRequestNotificationRecipients(null, FIXED_NOW))
+                .thenReturn(List.of());
+
+        service.dispatchNewRequestNotifications(request);
+
+        verify(notificationRepository, never()).saveAll(any());
+    }
+
+    private static UserEntity user(Long id, String fullName, boolean active) {
+        UserEntity entity = new UserEntity();
+        entity.setId(id);
+        entity.setFullName(fullName);
+        entity.setActive(active);
+        return entity;
+    }
+}
