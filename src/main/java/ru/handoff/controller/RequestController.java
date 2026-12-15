@@ -17,12 +17,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.handoff.config.OpenApiConfig;
+import ru.handoff.dto.ApproveRequestRequest;
 import ru.handoff.dto.CreateRequestRequest;
+import ru.handoff.dto.RejectRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.security.AuthenticatedUserPrincipal;
 import ru.handoff.service.RequestReadService;
+import ru.handoff.service.RequestReviewService;
 import ru.handoff.service.RequestService;
 
 import java.util.List;
@@ -38,6 +41,7 @@ public class RequestController {
 
     private final RequestService requestService;
     private final RequestReadService requestReadService;
+    private final RequestReviewService requestReviewService;
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
@@ -96,5 +100,39 @@ public class RequestController {
             throw new UnauthorizedException("Authentication is required");
         }
         return requestService.createRequest(request, principal.id());
+    }
+
+    @PostMapping("/{id}/approve")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Одобрить заявку и зарезервировать физические экземпляры",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto approveRequest(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) ApproveRequestRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestReviewService.approveRequest(id, request, principal);
+    }
+
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Отклонить заявку с указанием причины",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto rejectRequest(
+            @PathVariable Long id,
+            @Valid @RequestBody RejectRequestRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestReviewService.rejectRequest(id, request, principal);
     }
 }
