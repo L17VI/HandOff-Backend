@@ -7,6 +7,7 @@ import ru.handoff.repository.BookingSettingRepository;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
@@ -22,10 +23,12 @@ final class EffectiveBookingLimitsResolver {
     static final String DEFAULT_MIN_ADVANCE_HOURS_KEY = "default_min_advance_hours";
     static final String ADMIN_HOME_MIN_ADVANCE_HOURS_KEY = "admin_home_min_advance_hours";
     static final String UNIVERSITY_PASS_MAX_DAYS_KEY = "university_pass_max_days";
+    static final String TASK_TYPE_PRIORITY_ORDER_KEY = "task_type_priority_order";
     static final int FALLBACK_MAX_BOOKING_DAYS = 14;
     static final int FALLBACK_MIN_ADVANCE_HOURS = 0;
     static final int FALLBACK_ADMIN_HOME_MIN_ADVANCE_HOURS = 24;
     static final int FALLBACK_UNIVERSITY_PASS_MAX_DAYS = 5;
+    static final List<String> FALLBACK_TASK_TYPE_PRIORITY_ORDER = List.of("EXHIBITION", "DEFENSE", "TEST");
 
     private static final List<String> ALL_RULE_SETTING_KEYS = List.of(
             DEFAULT_MAX_BOOKING_DAYS_KEY,
@@ -90,6 +93,30 @@ final class EffectiveBookingLimitsResolver {
                 adminHomeMinHours,
                 universityPassMaxDays
         );
+    }
+
+    static List<String> loadTaskTypePriorityOrder(BookingSettingRepository bookingSettingRepository) {
+        Objects.requireNonNull(bookingSettingRepository, "bookingSettingRepository must not be null");
+        return bookingSettingRepository.findById(TASK_TYPE_PRIORITY_ORDER_KEY)
+                .map(BookingSettingEntity::getSettingValue)
+                .map(EffectiveBookingLimitsResolver::parseTaskTypePriorityOrder)
+                .filter(list -> !list.isEmpty())
+                .orElse(FALLBACK_TASK_TYPE_PRIORITY_ORDER);
+    }
+
+    private static List<String> parseTaskTypePriorityOrder(String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            return List.of();
+        }
+        String[] parts = rawValue.split(",");
+        List<String> codes = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                codes.add(trimmed.toUpperCase(Locale.ROOT));
+            }
+        }
+        return List.copyOf(codes);
     }
 
     private static Map<String, BookingSettingEntity> loadSettingsMap(

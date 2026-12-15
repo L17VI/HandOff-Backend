@@ -41,6 +41,7 @@ import ru.handoff.security.AuthenticatedUserPrincipal;
 import ru.handoff.security.JwtService;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
+import ru.handoff.service.RequestReadService;
 import ru.handoff.service.RequestService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -59,6 +60,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -89,6 +91,9 @@ class RequestControllerTest {
     private RequestService requestService;
 
     @MockitoBean
+    private RequestReadService requestReadService;
+
+    @MockitoBean
     private JwtService jwtService;
 
     @MockitoBean
@@ -100,6 +105,14 @@ class RequestControllerTest {
     @Test
     void unauthenticatedAndNonDomainPrincipalShouldReturn401() throws Exception {
         String validJson = validCreateJson();
+
+        mockMvc.perform(get("/api/v1/requests"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(get("/api/v1/requests/104"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
 
         mockMvc.perform(post("/api/v1/requests")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -115,19 +128,56 @@ class RequestControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 
-        verifyNoInteractions(requestService);
+        verifyNoInteractions(requestService, requestReadService);
     }
 
     @Test
     @WithMockUser(roles = "STUDENT")
     void mockUserWithoutDomainPrincipalShouldReturn401() throws Exception {
+        mockMvc.perform(get("/api/v1/requests"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(get("/api/v1/requests/104"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
         mockMvc.perform(post("/api/v1/requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validCreateJson()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
 
-        verifyNoInteractions(requestService);
+        verifyNoInteractions(requestService, requestReadService);
+    }
+
+    @Test
+    void invalidGetParamsAndDateFormatShouldReturn400() throws Exception {
+        AuthenticatedUserPrincipal student = principal(7L, RoleCode.STUDENT, null);
+
+        mockMvc.perform(get("/api/v1/requests")
+                        .with(authentication(authFor(student)))
+                        .param("status", "NOT_A_STATUS"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(get("/api/v1/requests/not-an-id")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(requestReadService);
+
+        when(requestReadService.getRequests(
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
+                eq("bad-date"), eq(null), eq(student)))
+                .thenThrow(new BadRequestException("dateFrom must be a valid ISO 8601 date-time"));
+
+        mockMvc.perform(get("/api/v1/requests")
+                        .with(authentication(authFor(student)))
+                        .param("dateFrom", "bad-date"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     @Test

@@ -8,20 +8,27 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.handoff.config.OpenApiConfig;
 import ru.handoff.dto.CreateRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
+import ru.handoff.entity.RequestStatus;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.security.AuthenticatedUserPrincipal;
+import ru.handoff.service.RequestReadService;
 import ru.handoff.service.RequestService;
 
+import java.util.List;
+
 /**
- * Endpoints for equipment booking request creation and lifecycle operations.
+ * Endpoints for equipment booking request creation, reading, and lifecycle operations.
  */
 @RestController
 @RequestMapping("/api/v1/requests")
@@ -30,6 +37,49 @@ import ru.handoff.service.RequestService;
 public class RequestController {
 
     private final RequestService requestService;
+    private final RequestReadService requestReadService;
+
+    @GetMapping
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Получить список заявок с фильтрацией по роли и параметрам",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public List<RequestDetailDto> getRequests(
+            @RequestParam(required = false) Boolean mine,
+            @RequestParam(required = false) RequestStatus status,
+            @RequestParam(required = false) Long taskTypeId,
+            @RequestParam(required = false) Long eventId,
+            @RequestParam(required = false) Boolean needsReturnVerification,
+            @RequestParam(required = false) Boolean hasPendingExtension,
+            @RequestParam(required = false) Long modelId,
+            @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestReadService.getRequests(
+                mine, status, taskTypeId, eventId, needsReturnVerification,
+                hasPendingExtension, modelId, dateFrom, dateTo, principal);
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Получить детальную карточку заявки",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto getRequestById(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestReadService.getRequestById(id, principal);
+    }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
