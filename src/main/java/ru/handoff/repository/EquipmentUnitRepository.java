@@ -29,6 +29,19 @@ public interface EquipmentUnitRepository
     Optional<EquipmentUnitEntity> findWithDetailsById(Long id);
 
     /**
+     * Batch-loads physical units with their models and storage locations by identifiers.
+     */
+    @Query("""
+            SELECT u
+            FROM EquipmentUnitEntity u
+            JOIN FETCH u.model
+            JOIN FETCH u.storageLocation
+            WHERE u.id IN :ids
+            ORDER BY u.id ASC
+            """)
+    List<EquipmentUnitEntity> findWithDetailsByIdIn(@Param("ids") Collection<Long> ids);
+
+    /**
      * Batch-loads all working, unblocked physical units with their storage locations for the given model IDs.
      */
     @Query("""

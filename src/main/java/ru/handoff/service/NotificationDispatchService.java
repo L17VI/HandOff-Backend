@@ -93,6 +93,58 @@ public class NotificationDispatchService {
         notificationRepository.saveAll(notifications);
     }
 
+    /**
+     * Dispatches a {@code REQUEST_APPROVED} notification to the request initiator if active.
+     */
+    @Transactional
+    public void dispatchRequestApprovedNotification(RequestEntity request) {
+        Objects.requireNonNull(request, "request must not be null");
+        String idSuffix = request.getId() != null ? " #" + request.getId() : "";
+        String title = "Заявка одобрена" + idSuffix;
+        String message = "Ваша заявка" + idSuffix
+                + " на период " + request.getStartDate() + " — " + request.getEndDate()
+                + " одобрена.";
+        dispatchRequesterDecisionNotification(request, NotificationType.REQUEST_APPROVED, title, message);
+    }
+
+    /**
+     * Dispatches a {@code REQUEST_REJECTED} notification with the rejection reason to the initiator if active.
+     */
+    @Transactional
+    public void dispatchRequestRejectedNotification(RequestEntity request, String rejectionReason) {
+        Objects.requireNonNull(request, "request must not be null");
+        String idSuffix = request.getId() != null ? " #" + request.getId() : "";
+        String reasonPart = rejectionReason != null && !rejectionReason.isBlank()
+                ? rejectionReason.trim()
+                : "Причина не указана";
+        String title = "Заявка отклонена" + idSuffix;
+        String message = "Ваша заявка" + idSuffix
+                + " на период " + request.getStartDate() + " — " + request.getEndDate()
+                + " отклонена. Причина: " + reasonPart;
+        dispatchRequesterDecisionNotification(request, NotificationType.REQUEST_REJECTED, title, message);
+    }
+
+    private void dispatchRequesterDecisionNotification(
+            RequestEntity request,
+            NotificationType type,
+            String title,
+            String message
+    ) {
+        UserEntity requester = request.getUser();
+        if (requester == null || !requester.isActive()) {
+            return;
+        }
+        NotificationEntity notification = buildNotification(
+                requester,
+                request,
+                type,
+                title,
+                message,
+                clock.instant()
+        );
+        notificationRepository.save(notification);
+    }
+
     protected NotificationEntity buildNotification(
             UserEntity recipient,
             RequestEntity request,

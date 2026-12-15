@@ -127,6 +127,50 @@ class NotificationDispatchServiceTest {
         verify(notificationRepository, never()).saveAll(any());
     }
 
+    @Test
+    void shouldDispatchApprovedAndRejectedDecisionNotificationsToActiveRequesterOnly() {
+        UserEntity activeRequester = user(7L, "Иван Студентов", true);
+        UserEntity inactiveRequester = user(8L, "Отключен", false);
+
+        RequestEntity approvedReq = new RequestEntity();
+        approvedReq.setId(201L);
+        approvedReq.setUser(activeRequester);
+        approvedReq.setStartDate(Instant.parse("2026-12-20T09:00:00Z"));
+        approvedReq.setEndDate(Instant.parse("2026-12-20T18:00:00Z"));
+
+        service.dispatchRequestApprovedNotification(approvedReq);
+
+        ArgumentCaptor<NotificationEntity> captor = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notificationRepository).save(captor.capture());
+        NotificationEntity approvedNotif = captor.getValue();
+        assertThat(approvedNotif.getUser()).isSameAs(activeRequester);
+        assertThat(approvedNotif.getRequest()).isSameAs(approvedReq);
+        assertThat(approvedNotif.getNotificationType()).isEqualTo(NotificationType.REQUEST_APPROVED);
+        assertThat(approvedNotif.isRead()).isFalse();
+        assertThat(approvedNotif.getReadAt()).isNull();
+        assertThat(approvedNotif.getCreatedAt()).isEqualTo(FIXED_NOW);
+        assertThat(approvedNotif.getTitle()).contains("#201");
+
+        RequestEntity rejectedReq = new RequestEntity();
+        rejectedReq.setId(202L);
+        rejectedReq.setUser(activeRequester);
+        rejectedReq.setStartDate(Instant.parse("2026-12-20T09:00:00Z"));
+        rejectedReq.setEndDate(Instant.parse("2026-12-20T18:00:00Z"));
+
+        service.dispatchRequestRejectedNotification(rejectedReq, "Оборудование на профилактике");
+        verify(notificationRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        NotificationEntity rejectedNotif = captor.getValue();
+        assertThat(rejectedNotif.getNotificationType()).isEqualTo(NotificationType.REQUEST_REJECTED);
+        assertThat(rejectedNotif.getMessage()).contains("Оборудование на профилактике");
+
+        RequestEntity inactiveReq = new RequestEntity();
+        inactiveReq.setId(203L);
+        inactiveReq.setUser(inactiveRequester);
+        service.dispatchRequestApprovedNotification(inactiveReq);
+        service.dispatchRequestRejectedNotification(inactiveReq, "Причина");
+        verify(notificationRepository, org.mockito.Mockito.times(2)).save(any());
+    }
+
     private static UserEntity user(Long id, String fullName, boolean active) {
         UserEntity entity = new UserEntity();
         entity.setId(id);
