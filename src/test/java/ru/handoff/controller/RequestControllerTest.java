@@ -23,8 +23,11 @@ import ru.handoff.dto.RequestDetailDto;
 import ru.handoff.dto.RequestEventSummaryDto;
 import ru.handoff.dto.RequestItemDto;
 import ru.handoff.dto.RequestUserSummaryDto;
+import ru.handoff.dto.ResolveReturnIssueRequest;
 import ru.handoff.dto.ReturnIssueDto;
+import ru.handoff.dto.ReturnRequestRequest;
 import ru.handoff.dto.TaskTypeSummaryDto;
+import ru.handoff.dto.VerifyReturnRequest;
 import ru.handoff.entity.EventType;
 import ru.handoff.entity.OwnerInfo;
 import ru.handoff.entity.RequestStatus;
@@ -43,6 +46,7 @@ import ru.handoff.security.AuthenticatedUserPrincipal;
 import ru.handoff.security.JwtService;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
+import ru.handoff.service.RequestHandoverService;
 import ru.handoff.service.RequestReadService;
 import ru.handoff.service.RequestReviewService;
 import ru.handoff.service.RequestService;
@@ -64,6 +68,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -100,6 +105,9 @@ class RequestControllerTest {
     private RequestReviewService requestReviewService;
 
     @MockitoBean
+    private RequestHandoverService requestHandoverService;
+
+    @MockitoBean
     private JwtService jwtService;
 
     @MockitoBean
@@ -130,6 +138,28 @@ class RequestControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
 
+        mockMvc.perform(post("/api/v1/requests/104/pickup"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(post("/api/v1/requests/104/return")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"hasIssues\":false}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(post("/api/v1/requests/104/verify-return")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isComplete\":true}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(patch("/api/v1/requests/104/issues/55")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isResolved\":true}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
         mockMvc.perform(post("/api/v1/requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validJson))
@@ -144,7 +174,151 @@ class RequestControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 
-        verifyNoInteractions(requestService, requestReadService, requestReviewService);
+        verifyNoInteractions(requestService, requestReadService, requestReviewService, requestHandoverService);
+    }
+
+    @Test
+    void handoverEndpointsShouldEnforceRolesJacksonIsPrefixMappingAndValidation() throws Exception {
+        AuthenticatedUserPrincipal student = principal(7L, RoleCode.STUDENT, null);
+        AuthenticatedUserPrincipal curator = principal(8L, RoleCode.CURATOR, null);
+        AuthenticatedUserPrincipal eventCurator = principal(20L, RoleCode.EVENT_CURATOR, 3L);
+        AuthenticatedUserPrincipal admin = principal(1L, RoleCode.ADMIN, null);
+
+        // STUDENT -> 403 on verify-return
+        mockMvc.perform(post("/api/v1/requests/104/verify-return")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isComplete\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // STUDENT, CURATOR, EVENT_CURATOR -> 403 on PATCH /issues/{issueId}
+        for (AuthenticatedUserPrincipal nonAdmin : List.of(student, curator, eventCurator)) {
+            mockMvc.perform(patch("/api/v1/requests/104/issues/55")
+                            .with(authentication(authFor(nonAdmin)))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"isResolved\":true}"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.status").value(403));
+        }
+
+        // Validation errors -> 400 before calling service
+        mockMvc.perform(post("/api/v1/requests/104/return")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.hasIssues").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/requests/104/return")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "hasIssues": true,
+                                  "issues": [
+                                    { "unitId": 0, "issueType": "DAMAGE", "description": "  " }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/api/v1/requests/104/return")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "hasIssues": true,
+                                  "issues": [
+                                    { "unitId": 31, "issueType": "UNKNOWN_TYPE", "description": "Сломалось" }
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/api/v1/requests/104/verify-return")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.isComplete").isNotEmpty());
+
+        mockMvc.perform(patch("/api/v1/requests/104/issues/55")
+                        .with(authentication(authFor(admin)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.isResolved").isNotEmpty());
+
+        verifyNoInteractions(requestHandoverService);
+
+        RequestDetailDto issuedDto = new RequestDetailDto(
+                104L,
+                new RequestUserSummaryDto(7L, "Иван", false),
+                null,
+                null,
+                "Защита",
+                "D412",
+                null,
+                UsageLocationType.UNIVERSITY_BUILDING,
+                Instant.parse("2026-12-20T09:00:00Z"),
+                Instant.parse("2026-12-20T18:00:00Z"),
+                RequestStatus.ISSUED,
+                false,
+                false,
+                false,
+                false,
+                8L,
+                Instant.parse("2026-12-15T12:00:00Z"),
+                null,
+                Instant.parse("2026-12-20T09:05:00Z"),
+                7L,
+                null,
+                null,
+                Instant.parse("2026-12-15T10:00:00Z"),
+                List.of(),
+                List.of(),
+                List.of()
+        );
+
+        when(requestHandoverService.pickupRequest(104L, student)).thenReturn(issuedDto);
+        when(requestHandoverService.returnRequest(eq(104L), eq(new ReturnRequestRequest(false, null)), eq(student)))
+                .thenReturn(issuedDto);
+        when(requestHandoverService.verifyReturn(eq(104L), eq(new VerifyReturnRequest(true, null)), eq(curator)))
+                .thenReturn(issuedDto);
+        when(requestHandoverService.resolveReturnIssue(
+                eq(104L), eq(55L), eq(new ResolveReturnIssueRequest(true, "Возместил")), eq(admin)))
+                .thenReturn(issuedDto);
+
+        mockMvc.perform(post("/api/v1/requests/104/pickup")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ISSUED"));
+
+        mockMvc.perform(post("/api/v1/requests/104/return")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"hasIssues\":false}"))
+                .andExpect(status().isOk());
+
+        // Jackson 3 @JsonProperty("isComplete") and @JsonProperty("isResolved") exact binding verification
+        mockMvc.perform(post("/api/v1/requests/104/verify-return")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isComplete\":true}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/requests/104/issues/55")
+                        .with(authentication(authFor(admin)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isResolved\":true,\"resolutionNotes\":\"Возместил\"}"))
+                .andExpect(status().isOk());
+
+        verify(requestHandoverService).verifyReturn(eq(104L), eq(new VerifyReturnRequest(true, null)), eq(curator));
+        verify(requestHandoverService).resolveReturnIssue(
+                eq(104L), eq(55L), eq(new ResolveReturnIssueRequest(true, "Возместил")), eq(admin));
     }
 
     @Test
