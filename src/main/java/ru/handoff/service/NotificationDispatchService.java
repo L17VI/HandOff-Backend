@@ -6,6 +6,8 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.handoff.entity.NotificationEntity;
 import ru.handoff.entity.NotificationType;
 import ru.handoff.entity.RequestEntity;
+import ru.handoff.entity.RequestExtensionEntity;
+import ru.handoff.entity.RequestExtensionStatus;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.UserEntity;
 import ru.handoff.repository.NotificationRepository;
@@ -122,6 +124,35 @@ public class NotificationDispatchService {
                 + " на период " + request.getStartDate() + " — " + request.getEndDate()
                 + " отклонена. Причина: " + reasonPart;
         dispatchRequesterDecisionNotification(request, NotificationType.REQUEST_REJECTED, title, message);
+    }
+
+    /**
+     * Dispatches an {@code EXTENSION_DECISION} notification to the request initiator if active.
+     */
+    @Transactional
+    public void dispatchExtensionDecisionNotification(RequestEntity request, RequestExtensionEntity extension) {
+        Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(extension, "extension must not be null");
+        RequestExtensionStatus status = extension.getStatus();
+        if (status != RequestExtensionStatus.APPROVED && status != RequestExtensionStatus.REJECTED) {
+            return;
+        }
+        String idSuffix = request.getId() != null ? " #" + request.getId() : "";
+        if (status == RequestExtensionStatus.APPROVED) {
+            String title = "Продление заявки одобрено" + idSuffix;
+            String message = "Продление вашей заявки" + idSuffix
+                    + " одобрено до " + extension.getNewEndDate() + ".";
+            dispatchRequesterDecisionNotification(request, NotificationType.EXTENSION_DECISION, title, message);
+            return;
+        }
+        String reason = extension.getRejectionReason();
+        String reasonPart = reason != null && !reason.isBlank()
+                ? reason.trim()
+                : "Причина не указана";
+        String title = "Продление заявки отклонено" + idSuffix;
+        String message = "Продление вашей заявки" + idSuffix
+                + " отклонено. Причина: " + reasonPart;
+        dispatchRequesterDecisionNotification(request, NotificationType.EXTENSION_DECISION, title, message);
     }
 
     private void dispatchRequesterDecisionNotification(

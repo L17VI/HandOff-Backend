@@ -1,6 +1,7 @@
 package ru.handoff.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.handoff.entity.EquipmentUnitEntity;
@@ -34,4 +35,13 @@ public interface RequestItemUnitRepository extends JpaRepository<RequestItemUnit
             ORDER BY riu.id ASC
             """)
     List<EquipmentUnitEntity> findAssignedUnitsByRequestId(@Param("requestId") Long requestId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            DELETE FROM RequestItemUnitEntity riu
+            WHERE riu.requestItem.id IN (
+                SELECT ri.id FROM RequestItemEntity ri WHERE ri.request.id = :requestId
+            )
+            """)
+    int deleteByRequestId(@Param("requestId") Long requestId);
 }
