@@ -75,4 +75,20 @@ class EquipmentUnitAvailabilityServiceTest {
                 .isInstanceOf(BadRequestException.class);
         verifyNoMoreInteractions(equipmentUnitRepository);
     }
+
+    @Test
+    void findOccupiedUnitIdsExcludingRequestShouldValidateRangeAndDeduplicateResult() {
+        Instant start = Instant.parse("2026-12-10T18:00:00Z");
+        Instant end = Instant.parse("2026-12-12T18:00:00Z");
+        when(equipmentUnitRepository.findOccupiedUnitIdsExcludingRequest(start, end, 104L))
+                .thenReturn(List.of(41L, 42L, 41L));
+
+        assertThat(availabilityService.findOccupiedUnitIdsExcludingRequest(start, end, 104L))
+                .containsExactlyInAnyOrder(41L, 42L);
+        verify(equipmentUnitRepository).findOccupiedUnitIdsExcludingRequest(start, end, 104L);
+
+        assertThatThrownBy(() -> availabilityService.findOccupiedUnitIdsExcludingRequest(end, start, 104L))
+                .isInstanceOf(BadRequestException.class);
+        verifyNoMoreInteractions(equipmentUnitRepository);
+    }
 }

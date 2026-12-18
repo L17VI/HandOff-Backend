@@ -16,6 +16,7 @@ import ru.handoff.config.SecurityConfig;
 import ru.handoff.dto.ApproveRequestRequest;
 import ru.handoff.dto.AssignedUnitDto;
 import ru.handoff.dto.AssignedUnitStorageLocationDto;
+import ru.handoff.dto.CreateExtensionRequest;
 import ru.handoff.dto.CreateRequestItemRequest;
 import ru.handoff.dto.CreateRequestRequest;
 import ru.handoff.dto.RejectRequestRequest;
@@ -46,6 +47,7 @@ import ru.handoff.security.AuthenticatedUserPrincipal;
 import ru.handoff.security.JwtService;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
+import ru.handoff.service.RequestCancellationAndExtensionService;
 import ru.handoff.service.RequestHandoverService;
 import ru.handoff.service.RequestReadService;
 import ru.handoff.service.RequestReviewService;
@@ -108,6 +110,9 @@ class RequestControllerTest {
     private RequestHandoverService requestHandoverService;
 
     @MockitoBean
+    private RequestCancellationAndExtensionService requestCancellationAndExtensionService;
+
+    @MockitoBean
     private JwtService jwtService;
 
     @MockitoBean
@@ -160,6 +165,26 @@ class RequestControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
 
+        mockMvc.perform(post("/api/v1/requests/104/cancel"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newEndDate\":\"2026-12-22\",\"reason\":\"Нужно дольше\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/approve"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/reject")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"Занято\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
         mockMvc.perform(post("/api/v1/requests")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validJson))
@@ -174,7 +199,133 @@ class RequestControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
 
-        verifyNoInteractions(requestService, requestReadService, requestReviewService, requestHandoverService);
+        verifyNoInteractions(requestService, requestReadService, requestReviewService,
+                requestHandoverService, requestCancellationAndExtensionService);
+    }
+
+    @Test
+    void cancelAndExtensionEndpointsShouldEnforceRolesValidationAndDelegation() throws Exception {
+        AuthenticatedUserPrincipal student = principal(7L, RoleCode.STUDENT, null);
+        AuthenticatedUserPrincipal curator = principal(8L, RoleCode.CURATOR, null);
+
+        // STUDENT -> 403 on extension approve and reject
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/approve")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/reject")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"Занято\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        // 400 validation errors on /extensions and /extensions/{id}/reject before calling service
+        mockMvc.perform(post("/api/v1/requests/104/extensions")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newEndDate\":\"  \",\"reason\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.newEndDate").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.reason").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/reject")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.rejectionReason").isNotEmpty());
+
+        verifyNoInteractions(requestCancellationAndExtensionService);
+
+        RequestDetailDto cancelledDto = new RequestDetailDto(
+                104L,
+                new RequestUserSummaryDto(7L, "Иван", false),
+                null,
+                null,
+                "Защита",
+                "D412",
+                null,
+                UsageLocationType.UNIVERSITY_BUILDING,
+                Instant.parse("2026-12-20T09:00:00Z"),
+                Instant.parse("2026-12-20T18:00:00Z"),
+                RequestStatus.CANCELLED,
+                false,
+                false,
+                false,
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Instant.parse("2026-12-15T10:00:00Z"),
+                List.of(),
+                List.of(),
+                List.of()
+        );
+        RequestDetailDto extendedDto = new RequestDetailDto(
+                104L,
+                new RequestUserSummaryDto(7L, "Иван", false),
+                null,
+                null,
+                "Защита",
+                "D412",
+                null,
+                UsageLocationType.UNIVERSITY_BUILDING,
+                Instant.parse("2026-12-20T09:00:00Z"),
+                Instant.parse("2026-12-22T18:00:00Z"),
+                RequestStatus.ISSUED,
+                false,
+                false,
+                true,
+                false,
+                8L,
+                Instant.parse("2026-12-15T12:00:00Z"),
+                null,
+                Instant.parse("2026-12-20T09:05:00Z"),
+                7L,
+                null,
+                null,
+                Instant.parse("2026-12-15T10:00:00Z"),
+                List.of(),
+                List.of(),
+                List.of()
+        );
+
+        when(requestCancellationAndExtensionService.cancelRequest(104L, student)).thenReturn(cancelledDto);
+        when(requestCancellationAndExtensionService.createExtension(
+                eq(104L), eq(new CreateExtensionRequest("2026-12-22", "Нужно дольше")), eq(student)))
+                .thenReturn(extendedDto);
+        when(requestCancellationAndExtensionService.approveExtension(104L, 501L, curator)).thenReturn(extendedDto);
+        when(requestCancellationAndExtensionService.rejectExtension(
+                eq(104L), eq(501L), eq(new RejectRequestRequest("Занято")), eq(curator)))
+                .thenReturn(extendedDto);
+
+        mockMvc.perform(post("/api/v1/requests/104/cancel")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions")
+                        .with(authentication(authFor(student)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newEndDate\":\"2026-12-22\",\"reason\":\"Нужно дольше\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.hasPendingExtension").value(true));
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/approve")
+                        .with(authentication(authFor(curator))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/requests/104/extensions/501/reject")
+                        .with(authentication(authFor(curator)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectionReason\":\"Занято\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

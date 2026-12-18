@@ -10,6 +10,8 @@ import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.NotificationEntity;
 import ru.handoff.entity.NotificationType;
 import ru.handoff.entity.RequestEntity;
+import ru.handoff.entity.RequestExtensionEntity;
+import ru.handoff.entity.RequestExtensionStatus;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.UserEntity;
 import ru.handoff.repository.NotificationRepository;
@@ -168,6 +170,49 @@ class NotificationDispatchServiceTest {
         inactiveReq.setUser(inactiveRequester);
         service.dispatchRequestApprovedNotification(inactiveReq);
         service.dispatchRequestRejectedNotification(inactiveReq, "Причина");
+        verify(notificationRepository, org.mockito.Mockito.times(2)).save(any());
+    }
+
+    @Test
+    void shouldDispatchExtensionDecisionNotificationsAndSkipPendingOrInactive() {
+        UserEntity activeRequester = user(7L, "Иван Студентов", true);
+        UserEntity inactiveRequester = user(8L, "Отключен", false);
+
+        RequestEntity req = new RequestEntity();
+        req.setId(301L);
+        req.setUser(activeRequester);
+
+        RequestExtensionEntity approvedExt = new RequestExtensionEntity();
+        approvedExt.setStatus(RequestExtensionStatus.APPROVED);
+        approvedExt.setNewEndDate(Instant.parse("2026-12-22T18:00:00Z"));
+        service.dispatchExtensionDecisionNotification(req, approvedExt);
+
+        ArgumentCaptor<NotificationEntity> captor = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notificationRepository).save(captor.capture());
+        NotificationEntity approvedNotif = captor.getValue();
+        assertThat(approvedNotif.getNotificationType()).isEqualTo(NotificationType.EXTENSION_DECISION);
+        assertThat(approvedNotif.getTitle()).contains("#301");
+        assertThat(approvedNotif.getMessage()).contains("2026-12-22T18:00:00Z");
+
+        RequestExtensionEntity rejectedExt = new RequestExtensionEntity();
+        rejectedExt.setStatus(RequestExtensionStatus.REJECTED);
+        rejectedExt.setRejectionReason("Техника нужна другому студенту");
+        service.dispatchExtensionDecisionNotification(req, rejectedExt);
+
+        verify(notificationRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        NotificationEntity rejectedNotif = captor.getValue();
+        assertThat(rejectedNotif.getNotificationType()).isEqualTo(NotificationType.EXTENSION_DECISION);
+        assertThat(rejectedNotif.getMessage()).contains("Техника нужна другому студенту");
+
+        RequestExtensionEntity pendingExt = new RequestExtensionEntity();
+        pendingExt.setStatus(RequestExtensionStatus.PENDING);
+        service.dispatchExtensionDecisionNotification(req, pendingExt);
+
+        RequestEntity inactiveReq = new RequestEntity();
+        inactiveReq.setId(302L);
+        inactiveReq.setUser(inactiveRequester);
+        service.dispatchExtensionDecisionNotification(inactiveReq, approvedExt);
+
         verify(notificationRepository, org.mockito.Mockito.times(2)).save(any());
     }
 
