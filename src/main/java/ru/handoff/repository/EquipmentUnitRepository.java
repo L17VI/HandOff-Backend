@@ -80,4 +80,27 @@ public interface EquipmentUnitRepository
             @Param("rangeStart") Instant rangeStart,
             @Param("rangeEnd") Instant rangeEnd
     );
+
+    /**
+     * Finds identifiers of physical units reserved by active requests overlapping {@code [rangeStart, rangeEnd)}
+     * excluding a specific request (used for extension interval checks).
+     */
+    @Query(
+            value = """
+                    SELECT DISTINCT riu.unit_id
+                    FROM request_item_units riu
+                    JOIN request_items ri ON ri.id = riu.request_item_id
+                    JOIN requests r ON r.id = ri.request_id
+                    WHERE r.status IN ('APPROVED', 'ISSUED', 'OVERDUE')
+                      AND r.start_date < :rangeEnd
+                      AND r.end_date > :rangeStart
+                      AND r.id <> :excludeRequestId
+                    """,
+            nativeQuery = true
+    )
+    List<Long> findOccupiedUnitIdsExcludingRequest(
+            @Param("rangeStart") Instant rangeStart,
+            @Param("rangeEnd") Instant rangeEnd,
+            @Param("excludeRequestId") Long excludeRequestId
+    );
 }

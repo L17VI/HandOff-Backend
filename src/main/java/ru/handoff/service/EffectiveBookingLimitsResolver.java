@@ -24,10 +24,12 @@ final class EffectiveBookingLimitsResolver {
     static final String ADMIN_HOME_MIN_ADVANCE_HOURS_KEY = "admin_home_min_advance_hours";
     static final String UNIVERSITY_PASS_MAX_DAYS_KEY = "university_pass_max_days";
     static final String TASK_TYPE_PRIORITY_ORDER_KEY = "task_type_priority_order";
+    static final String ALLOW_STUDENT_EXTENSIONS_KEY = "allow_student_extensions";
     static final int FALLBACK_MAX_BOOKING_DAYS = 14;
     static final int FALLBACK_MIN_ADVANCE_HOURS = 0;
     static final int FALLBACK_ADMIN_HOME_MIN_ADVANCE_HOURS = 24;
     static final int FALLBACK_UNIVERSITY_PASS_MAX_DAYS = 5;
+    static final boolean FALLBACK_ALLOW_STUDENT_EXTENSIONS = true;
     static final List<String> FALLBACK_TASK_TYPE_PRIORITY_ORDER = List.of("EXHIBITION", "DEFENSE", "TEST");
 
     private static final List<String> ALL_RULE_SETTING_KEYS = List.of(
@@ -102,6 +104,28 @@ final class EffectiveBookingLimitsResolver {
                 .map(EffectiveBookingLimitsResolver::parseTaskTypePriorityOrder)
                 .filter(list -> !list.isEmpty())
                 .orElse(FALLBACK_TASK_TYPE_PRIORITY_ORDER);
+    }
+
+    static boolean isAllowStudentExtensions(BookingSettingRepository bookingSettingRepository) {
+        Objects.requireNonNull(bookingSettingRepository, "bookingSettingRepository must not be null");
+        return bookingSettingRepository.findById(ALLOW_STUDENT_EXTENSIONS_KEY)
+                .map(BookingSettingEntity::getSettingValue)
+                .map(EffectiveBookingLimitsResolver::parseStrictBoolean)
+                .orElse(FALLBACK_ALLOW_STUDENT_EXTENSIONS);
+    }
+
+    private static Boolean parseStrictBoolean(String rawValue) {
+        if (rawValue == null) {
+            return null;
+        }
+        String normalized = rawValue.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(normalized)) {
+            return Boolean.TRUE;
+        }
+        if ("false".equals(normalized)) {
+            return Boolean.FALSE;
+        }
+        return null;
     }
 
     private static List<String> parseTaskTypePriorityOrder(String rawValue) {

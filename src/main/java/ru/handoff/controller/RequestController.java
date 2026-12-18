@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.handoff.config.OpenApiConfig;
 import ru.handoff.dto.ApproveRequestRequest;
+import ru.handoff.dto.CreateExtensionRequest;
 import ru.handoff.dto.CreateRequestRequest;
 import ru.handoff.dto.RejectRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
@@ -28,6 +29,7 @@ import ru.handoff.dto.VerifyReturnRequest;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.security.AuthenticatedUserPrincipal;
+import ru.handoff.service.RequestCancellationAndExtensionService;
 import ru.handoff.service.RequestHandoverService;
 import ru.handoff.service.RequestReadService;
 import ru.handoff.service.RequestReviewService;
@@ -48,6 +50,7 @@ public class RequestController {
     private final RequestReadService requestReadService;
     private final RequestReviewService requestReviewService;
     private final RequestHandoverService requestHandoverService;
+    private final RequestCancellationAndExtensionService requestCancellationAndExtensionService;
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
@@ -208,5 +211,74 @@ public class RequestController {
             throw new UnauthorizedException("Authentication is required");
         }
         return requestHandoverService.resolveReturnIssue(id, issueId, request, principal);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('STUDENT', 'CURATOR', 'ADMIN', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Отменить заявку в статусе PENDING или APPROVED с освобождением резерва",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto cancelRequest(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestCancellationAndExtensionService.cancelRequest(id, principal);
+    }
+
+    @PostMapping("/{id}/extensions")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Запросить продление срока бронирования (для выданных или просроченных заявок)",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto createExtension(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateExtensionRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestCancellationAndExtensionService.createExtension(id, request, principal);
+    }
+
+    @PostMapping("/{id}/extensions/{extensionId}/approve")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Одобрить запрос на продление срока бронирования",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto approveExtension(
+            @PathVariable Long id,
+            @PathVariable Long extensionId,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestCancellationAndExtensionService.approveExtension(id, extensionId, principal);
+    }
+
+    @PostMapping("/{id}/extensions/{extensionId}/reject")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Отклонить запрос на продление срока бронирования с указанием причины",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto rejectExtension(
+            @PathVariable Long id,
+            @PathVariable Long extensionId,
+            @Valid @RequestBody RejectRequestRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestCancellationAndExtensionService.rejectExtension(id, extensionId, request, principal);
     }
 }

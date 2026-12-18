@@ -62,6 +62,22 @@ public class EquipmentUnitAvailabilityService {
     }
 
     @Transactional(readOnly = true)
+    public Set<Long> findOccupiedUnitIdsExcludingRequest(
+            Instant rangeStart,
+            Instant rangeEnd,
+            Long excludeRequestId
+    ) {
+        Objects.requireNonNull(rangeStart, "rangeStart must not be null");
+        Objects.requireNonNull(rangeEnd, "rangeEnd must not be null");
+        Objects.requireNonNull(excludeRequestId, "excludeRequestId must not be null");
+        if (!rangeEnd.isAfter(rangeStart)) {
+            throw new BadRequestException("Availability interval end must be after start");
+        }
+        return Set.copyOf(equipmentUnitRepository.findOccupiedUnitIdsExcludingRequest(
+                rangeStart, rangeEnd, excludeRequestId));
+    }
+
+    @Transactional(readOnly = true)
     public Specification<EquipmentUnitEntity> buildUnitFilterSpecification(
             Long modelId,
             ConditionStatus conditionStatus,
