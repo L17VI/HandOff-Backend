@@ -38,6 +38,13 @@ public interface RequestRepository
     Optional<RequestStatus> findStatusById(@Param("id") Long id);
 
     /**
+     * Reads whether {@code receivedByUserId} is already set directly from DB (bypassing entity L1 state)
+     * after acquiring pessimistic locks.
+     */
+    @Query("SELECT (r.receivedByUserId IS NOT NULL) FROM RequestEntity r WHERE r.id = :id")
+    Optional<Boolean> isReturnReceivedById(@Param("id") Long id);
+
+    /**
      * Acquires a row-level {@code FOR UPDATE} lock on a single request.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

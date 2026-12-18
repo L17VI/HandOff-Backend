@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,9 +22,13 @@ import ru.handoff.dto.ApproveRequestRequest;
 import ru.handoff.dto.CreateRequestRequest;
 import ru.handoff.dto.RejectRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
+import ru.handoff.dto.ResolveReturnIssueRequest;
+import ru.handoff.dto.ReturnRequestRequest;
+import ru.handoff.dto.VerifyReturnRequest;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.security.AuthenticatedUserPrincipal;
+import ru.handoff.service.RequestHandoverService;
 import ru.handoff.service.RequestReadService;
 import ru.handoff.service.RequestReviewService;
 import ru.handoff.service.RequestService;
@@ -42,6 +47,7 @@ public class RequestController {
     private final RequestService requestService;
     private final RequestReadService requestReadService;
     private final RequestReviewService requestReviewService;
+    private final RequestHandoverService requestHandoverService;
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
@@ -134,5 +140,73 @@ public class RequestController {
             throw new UnauthorizedException("Authentication is required");
         }
         return requestReviewService.rejectRequest(id, request, principal);
+    }
+
+    @PostMapping("/{id}/pickup")
+    @PreAuthorize("hasAnyRole('STUDENT', 'CURATOR', 'ADMIN', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Зафиксировать физическую выдачу оборудования по одобренной заявке",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto pickupRequest(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestHandoverService.pickupRequest(id, principal);
+    }
+
+    @PostMapping("/{id}/return")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Зафиксировать возврат оборудования инициатором заявки",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto returnRequest(
+            @PathVariable Long id,
+            @Valid @RequestBody ReturnRequestRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestHandoverService.returnRequest(id, request, principal);
+    }
+
+    @PostMapping("/{id}/verify-return")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR', 'EVENT_CURATOR')")
+    @Operation(
+            summary = "Провести физическую проверку возвращённой коробки сотрудником",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto verifyReturn(
+            @PathVariable Long id,
+            @Valid @RequestBody VerifyReturnRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestHandoverService.verifyReturn(id, request, principal);
+    }
+
+    @PatchMapping("/{id}/issues/{issueId}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Зафиксировать итог урегулирования инцидента возврата (только ADMIN)",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public RequestDetailDto resolveReturnIssue(
+            @PathVariable Long id,
+            @PathVariable Long issueId,
+            @Valid @RequestBody ResolveReturnIssueRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestHandoverService.resolveReturnIssue(id, issueId, request, principal);
     }
 }
