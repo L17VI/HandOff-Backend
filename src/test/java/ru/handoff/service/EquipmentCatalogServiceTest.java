@@ -106,6 +106,12 @@ class EquipmentCatalogServiceTest {
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> service.getCatalog(null, null, "2026-12-20", null, null, false, student))
                 .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelDetails(null, null, null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelDetails(0L, null, null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelDetails(-1L, null, null))
+                .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> service.getModelDetails(10L, "2026-12-20", null))
                 .isInstanceOf(BadRequestException.class);
 
