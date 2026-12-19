@@ -3,6 +3,8 @@ package ru.handoff.service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.handoff.entity.NotificationEntity;
 import ru.handoff.entity.NotificationType;
 import ru.handoff.entity.RequestEntity;
@@ -31,14 +33,16 @@ public class NotificationDispatchService {
 
     private final UserRoleRepository userRoleRepository;
     private final NotificationRepository notificationRepository;
+    private final EmailNotificationService emailNotificationService;
     private final Clock clock;
 
     @Autowired
     public NotificationDispatchService(
             UserRoleRepository userRoleRepository,
-            NotificationRepository notificationRepository
+            NotificationRepository notificationRepository,
+            EmailNotificationService emailNotificationService
     ) {
-        this(userRoleRepository, notificationRepository, Clock.systemUTC());
+        this(userRoleRepository, notificationRepository, emailNotificationService, Clock.systemUTC());
     }
 
     NotificationDispatchService(
@@ -46,9 +50,19 @@ public class NotificationDispatchService {
             NotificationRepository notificationRepository,
             Clock clock
     ) {
+        this(userRoleRepository, notificationRepository, null, clock);
+    }
+
+    NotificationDispatchService(
+            UserRoleRepository userRoleRepository,
+            NotificationRepository notificationRepository,
+            EmailNotificationService emailNotificationService,
+            Clock clock
+    ) {
         this.userRoleRepository = Objects.requireNonNull(userRoleRepository, "userRoleRepository must not be null");
         this.notificationRepository = Objects.requireNonNull(
                 notificationRepository, "notificationRepository must not be null");
+        this.emailNotificationService = emailNotificationService;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -93,6 +107,17 @@ public class NotificationDispatchService {
             ));
         }
         notificationRepository.saveAll(notifications);
+        Long requestId = request.getId();
+        for (UserEntity recipient : uniqueRecipients.values()) {
+            scheduleEmailAfterCommit(
+                    recipient.getId(),
+                    recipient.getEmail(),
+                    title,
+                    message,
+                    NotificationType.NEW_REQUEST,
+                    requestId
+            );
+        }
     }
 
     /**
@@ -174,6 +199,154 @@ public class NotificationDispatchService {
                 clock.instant()
         );
         notificationRepository.save(notification);
+        scheduleEmailAfterCommit(
+                requester.getId(),
+                requester.getEmail(),
+                notification.getTitle(),
+                notification.getMessage(),
+                type,
+                request.getId()
+        );
+    }
+
+    /**
+     * Dispatches a deduplicated {@code RETURN_REMINDER} notification (and email) to the active
+     * request initiator for the specified {@link ReturnReminderWindow} and current {@code endDate}.
+     *
+     * @return {@code true} if a new notification was created, {@code false} if skipped or deduplicated
+     */
+    @Transactional
+    public boolean dispatchReturnReminderNotification(RequestEntity request, ReturnReminderWindow window) {
+        Objects.requireNonNull(request, "request must not be null");
+        Objects.requireNonNull(window, "window must not be null");
+        if (request.getId() == null || request.getEndDate() == null) {
+            return false;
+        }
+        UserEntity requester = request.getUser();
+        if (requester == null || !requester.isActive() || requester.getId() == null) {
+            return false;
+        }
+
+        String title = truncateTitle("Напоминание о возврате (" + window.getLabel() + ") #" + request.getId());
+        String message = "До окончания срока возврата по заявке #" + request.getId()
+                + " осталось не более " + window.getLabel()
+                + ". Срок возврата: " + request.getEndDate() + ".";
+
+        boolean alreadyExists = notificationRepository.existsByUserIdAndRequestIdAndNotificationTypeAndTitleAndMessage(
+                requester.getId(),
+                request.getId(),
+                NotificationType.RETURN_REMINDER,
+                title,
+                message
+        );
+        if (alreadyExists) {
+            return false;
+        }
+
+        NotificationEntity notification = buildNotification(
+                requester,
+                request,
+                NotificationType.RETURN_REMINDER,
+                title,
+                message,
+                clock.instant()
+        );
+        notificationRepository.save(notification);
+        scheduleEmailAfterCommit(
+                requester.getId(),
+                requester.getEmail(),
+                notification.getTitle(),
+                notification.getMessage(),
+                NotificationType.RETURN_REMINDER,
+                request.getId()
+        );
+        return true;
+    }
+
+    /**
+     * Dispatches {@code OVERDUE_ALERT} notifications (and emails) to the active requester and all
+     * active {@code ADMIN}, {@code CURATOR}, and matching {@code EVENT_CURATOR} recipients without duplicates.
+     *
+     * @return number of created web notifications
+     */
+    @Transactional
+    public int dispatchOverdueAlertNotifications(RequestEntity request) {
+        Objects.requireNonNull(request, "request must not be null");
+        Instant now = clock.instant();
+        Long eventId = request.getEvent() != null ? request.getEvent().getId() : null;
+
+        Map<Long, UserEntity> uniqueRecipients = new LinkedHashMap<>();
+        UserEntity requester = request.getUser();
+        if (requester != null && requester.getId() != null && requester.isActive()) {
+            uniqueRecipients.putIfAbsent(requester.getId(), requester);
+        }
+
+        List<UserEntity> staffRecipients =
+                userRoleRepository.findActiveNewRequestNotificationRecipients(eventId, now);
+        for (UserEntity recipient : staffRecipients) {
+            if (recipient != null && recipient.getId() != null && recipient.isActive()) {
+                uniqueRecipients.putIfAbsent(recipient.getId(), recipient);
+            }
+        }
+        if (uniqueRecipients.isEmpty()) {
+            return 0;
+        }
+
+        String idSuffix = request.getId() != null ? " #" + request.getId() : "";
+        String title = truncateTitle("Просрочен возврат оборудования" + idSuffix);
+        String message = "Срок возврата по заявке" + idSuffix
+                + " истёк (" + request.getEndDate() + "). Заявка переведена в статус OVERDUE.";
+
+        List<NotificationEntity> notifications = new ArrayList<>(uniqueRecipients.size());
+        for (UserEntity recipient : uniqueRecipients.values()) {
+            notifications.add(buildNotification(
+                    recipient,
+                    request,
+                    NotificationType.OVERDUE_ALERT,
+                    title,
+                    message,
+                    now
+            ));
+        }
+        notificationRepository.saveAll(notifications);
+        Long requestId = request.getId();
+        for (UserEntity recipient : uniqueRecipients.values()) {
+            scheduleEmailAfterCommit(
+                    recipient.getId(),
+                    recipient.getEmail(),
+                    title,
+                    message,
+                    NotificationType.OVERDUE_ALERT,
+                    requestId
+            );
+        }
+        return notifications.size();
+    }
+
+    private void scheduleEmailAfterCommit(
+            Long recipientUserId,
+            String recipientEmail,
+            String subject,
+            String body,
+            NotificationType type,
+            Long requestId
+    ) {
+        if (emailNotificationService == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    emailNotificationService.sendNotificationEmail(
+                            recipientUserId, recipientEmail, subject, body, type, requestId);
+                }
+            });
+            return;
+        }
+        emailNotificationService.sendNotificationEmail(
+                recipientUserId, recipientEmail, subject, body, type, requestId);
     }
 
     protected NotificationEntity buildNotification(

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.handoff.dto.NotificationDto;
 import ru.handoff.entity.NotificationEntity;
+import ru.handoff.entity.NotificationType;
 
 import java.time.Instant;
 import java.util.List;
@@ -18,6 +19,14 @@ import java.util.List;
 public interface NotificationRepository extends JpaRepository<NotificationEntity, Long> {
 
     List<NotificationEntity> findByRequestIdOrderByIdAsc(Long requestId);
+
+    boolean existsByUserIdAndRequestIdAndNotificationTypeAndTitleAndMessage(
+            Long userId,
+            Long requestId,
+            NotificationType notificationType,
+            String title,
+            String message
+    );
 
     @Query(
             value = """

@@ -1,6 +1,7 @@
 package ru.handoff.repository;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -83,5 +84,67 @@ public interface RequestRepository
             @Param("approvedStart") Instant approvedStart,
             @Param("approvedEnd") Instant approvedEnd,
             @Param("approvedModelIds") Collection<Long> approvedModelIds
+    );
+
+    /**
+     * Finds bounded candidate ids of {@code ISSUED} requests whose return deadline falls in {@code (now, horizon]}.
+     */
+    @Query("""
+            SELECT r.id
+            FROM RequestEntity r
+            WHERE r.status = ru.handoff.entity.RequestStatus.ISSUED
+              AND r.endDate > :now
+              AND r.endDate <= :horizon
+            ORDER BY r.id ASC
+            """)
+    List<Long> findReturnReminderCandidateIds(
+            @Param("now") Instant now,
+            @Param("horizon") Instant horizon,
+            Pageable pageable
+    );
+
+    /**
+     * Finds bounded candidate ids of {@code ISSUED} requests whose return deadline is already before {@code now}.
+     */
+    @Query("""
+            SELECT r.id
+            FROM RequestEntity r
+            WHERE r.status = ru.handoff.entity.RequestStatus.ISSUED
+              AND r.endDate < :now
+            ORDER BY r.id ASC
+            """)
+    List<Long> findOverdueCandidateIds(
+            @Param("now") Instant now,
+            Pageable pageable
+    );
+
+    /**
+     * Finds bounded candidate ids of {@code PENDING} requests whose start date is at or before {@code now}.
+     */
+    @Query("""
+            SELECT r.id
+            FROM RequestEntity r
+            WHERE r.status = ru.handoff.entity.RequestStatus.PENDING
+              AND r.startDate <= :now
+            ORDER BY r.id ASC
+            """)
+    List<Long> findExpiredPendingCandidateIds(
+            @Param("now") Instant now,
+            Pageable pageable
+    );
+
+    /**
+     * Finds bounded candidate ids of {@code APPROVED} requests whose end date is at or before {@code now}.
+     */
+    @Query("""
+            SELECT r.id
+            FROM RequestEntity r
+            WHERE r.status = ru.handoff.entity.RequestStatus.APPROVED
+              AND r.endDate <= :now
+            ORDER BY r.id ASC
+            """)
+    List<Long> findExpiredApprovedCandidateIds(
+            @Param("now") Instant now,
+            Pageable pageable
     );
 }
