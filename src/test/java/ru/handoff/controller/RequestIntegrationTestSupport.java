@@ -21,6 +21,7 @@ public final class RequestIntegrationTestSupport {
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "5");
         registry.add("app.scheduling.enabled", () -> "false");
         registry.add("app.mail.enabled", () -> "false");
+        registry.add("app.security.auth-rate-limit.enabled", () -> "false");
     }
 
     private static String generateEphemeralJwtSecret() {

@@ -1,6 +1,6 @@
 package ru.handoff.service;
 
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,11 +15,14 @@ import ru.handoff.security.JwtClaims;
 import ru.handoff.security.JwtService;
 import ru.handoff.security.PasswordMarkers;
 
+import java.util.Objects;
+import java.util.UUID;
+
 /**
  * Handles credential login and JWT refresh flows without leaking account existence or credentials.
  */
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class AuthService {
 
     private static final String INVALID_CREDENTIALS_MESSAGE = "Invalid email or password";
@@ -28,6 +31,19 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final String dummyPasswordHash;
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService
+    ) {
+        this.userRepository = Objects.requireNonNull(userRepository, "userRepository must not be null");
+        this.passwordEncoder = Objects.requireNonNull(passwordEncoder, "passwordEncoder must not be null");
+        this.jwtService = Objects.requireNonNull(jwtService, "jwtService must not be null");
+        // Precompute an ephemeral dummy BCrypt hash to equalize timing when no user/hash is found.
+        this.dummyPasswordHash = this.passwordEncoder.encode(UUID.randomUUID().toString());
+    }
 
     @Transactional(readOnly = true)
     public AuthTokensResponse login(LoginRequest request) {
@@ -35,13 +51,21 @@ public class AuthService {
         UserEntity user = userRepository.findByEmailIgnoreCase(normalizedEmail).orElse(null);
 
         // Verify password before checking isActive so attackers cannot enumerate inactive accounts.
-        if (user == null || !isPasswordValid(request.password(), user.getPasswordHash())) {
+        if (user == null) {
+            verifyDummyPassword(request.password());
+            log.warn("Auth login failed: reason=invalid_credentials");
+            throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+        }
+        if (!isPasswordValid(request.password(), user.getPasswordHash())) {
+            log.warn("Auth login failed: reason=invalid_credentials, userId={}", user.getId());
             throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
         }
         if (!user.isActive()) {
+            log.warn("Auth login failed: reason=inactive_account, userId={}", user.getId());
             throw new ForbiddenException("User account is inactive");
         }
 
+        log.info("Auth login succeeded: userId={}", user.getId());
         return issueTokenPair(user);
     }
 
@@ -51,12 +75,15 @@ public class AuthService {
         UserEntity user = userRepository.findById(claims.userId()).orElse(null);
 
         if (user == null || PasswordMarkers.isDisabledPasswordHash(user.getPasswordHash())) {
+            log.warn("Auth refresh failed: reason=invalid_refresh_token, userId={}", claims.userId());
             throw new UnauthorizedException("Invalid refresh token");
         }
         if (!user.isActive()) {
+            log.warn("Auth refresh failed: reason=inactive_account, userId={}", user.getId());
             throw new ForbiddenException("User account is inactive");
         }
 
+        log.info("Auth refresh succeeded: userId={}", user.getId());
         return issueTokenPair(user);
     }
 
@@ -67,12 +94,18 @@ public class AuthService {
     }
 
     private boolean isPasswordValid(String rawPassword, String storedHash) {
-        if (storedHash == null || PasswordMarkers.isDisabledPasswordHash(storedHash)) {
-            return false;
-        }
-        if (!storedHash.startsWith(BCRYPT_PREFIX)) {
+        if (storedHash == null
+                || PasswordMarkers.isDisabledPasswordHash(storedHash)
+                || !storedHash.startsWith(BCRYPT_PREFIX)) {
+            verifyDummyPassword(rawPassword);
             return false;
         }
         return passwordEncoder.matches(rawPassword, storedHash);
+    }
+
+    private void verifyDummyPassword(String rawPassword) {
+        if (dummyPasswordHash != null) {
+            passwordEncoder.matches(rawPassword, dummyPasswordHash);
+        }
     }
 }

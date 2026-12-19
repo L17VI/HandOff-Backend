@@ -16,6 +16,8 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.logout.LogoutFilter;
+import org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
@@ -26,8 +28,10 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import ru.handoff.repository.UserRepository;
 import ru.handoff.repository.UserRoleRepository;
 import ru.handoff.security.ApiErrorResponseWriter;
+import ru.handoff.security.AuthRateLimitFilter;
 import ru.handoff.security.JwtAuthenticationFilter;
 import ru.handoff.security.JwtService;
+import ru.handoff.security.RequestCorrelationFilter;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
 
@@ -39,7 +43,7 @@ import java.util.List;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties(CorsProperties.class)
+@EnableConfigurationProperties({CorsProperties.class, AuthRateLimitProperties.class})
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -61,6 +65,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            RequestCorrelationFilter requestCorrelationFilter,
+            AuthRateLimitFilter authRateLimitFilter,
             JwtAuthenticationFilter jwtAuthenticationFilter
     ) {
         PathPatternRequestMatcher apiMatcher = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
@@ -100,9 +106,42 @@ public class SecurityConfig {
                     }
                     auth.anyRequest().authenticated();
                 })
+                .addFilterBefore(requestCorrelationFilter, WebAsyncManagerIntegrationFilter.class)
+                .addFilterBefore(authRateLimitFilter, LogoutFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    @Bean
+    public RequestCorrelationFilter requestCorrelationFilter() {
+        return new RequestCorrelationFilter();
+    }
+
+    @Bean
+    public FilterRegistrationBean<RequestCorrelationFilter> requestCorrelationFilterRegistration(
+            RequestCorrelationFilter filter
+    ) {
+        FilterRegistrationBean<RequestCorrelationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public AuthRateLimitFilter authRateLimitFilter(
+            AuthRateLimitProperties properties,
+            ApiErrorResponseWriter apiErrorResponseWriter
+    ) {
+        return new AuthRateLimitFilter(properties, apiErrorResponseWriter);
+    }
+
+    @Bean
+    public FilterRegistrationBean<AuthRateLimitFilter> authRateLimitFilterRegistration(
+            AuthRateLimitFilter filter
+    ) {
+        FilterRegistrationBean<AuthRateLimitFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean
@@ -135,8 +174,9 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(corsProperties.getNormalizedAllowedOrigins());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
-        configuration.setExposedHeaders(List.of("Location"));
+        configuration.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-Request-Id"));
+        configuration.setExposedHeaders(List.of("Location", "X-Request-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

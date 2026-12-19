@@ -95,7 +95,9 @@ public class EquipmentCatalogService {
 
     @Transactional(readOnly = true)
     public EquipmentModelDetailDto getModelDetails(Long id, String rawStartDate, String rawEndDate) {
-        Objects.requireNonNull(id, "id must not be null");
+        if (id == null || id <= 0) {
+            throw new BadRequestException("Equipment model id must be a positive number");
+        }
         Optional<TimeRange> availabilityWindow = availabilityService.parseOptionalAvailabilityWindow(
                 rawStartDate, rawEndDate, "startDate", "endDate");
 
