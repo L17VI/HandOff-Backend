@@ -9,16 +9,18 @@ import java.util.Base64;
  * Shared ephemeral JWT secret and bounded Hikari pool configuration for request integration tests
  * so Spring TestContext reuses a single ApplicationContext without exhausting PostgreSQL connections.
  */
-final class RequestIntegrationTestSupport {
+public final class RequestIntegrationTestSupport {
 
     private static final String EPHEMERAL_JWT_SECRET = generateEphemeralJwtSecret();
 
     private RequestIntegrationTestSupport() {
     }
 
-    static void registerProperties(DynamicPropertyRegistry registry) {
+    public static void registerProperties(DynamicPropertyRegistry registry) {
         registry.add("app.jwt.secret", () -> EPHEMERAL_JWT_SECRET);
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "5");
+        registry.add("app.scheduling.enabled", () -> "false");
+        registry.add("app.mail.enabled", () -> "false");
     }
 
     private static String generateEphemeralJwtSecret() {
