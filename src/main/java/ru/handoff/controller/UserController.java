@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.handoff.config.OpenApiConfig;
 import ru.handoff.dto.AssignUserRoleRequest;
+import ru.handoff.dto.ChangePasswordRequest;
 import ru.handoff.dto.CreateUserRequest;
 import ru.handoff.dto.UpdateUserRequest;
 import ru.handoff.dto.UserManagementDto;
@@ -56,6 +57,23 @@ public class UserController {
             throw new UnauthorizedException("Authentication is required");
         }
         return userService.getCurrentUserProfile(principal.id());
+    }
+
+    @PostMapping("/me/change-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Сменить собственный пароль текущего пользователя",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public void changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        userService.changePassword(principal.id(), request);
     }
 
     @GetMapping

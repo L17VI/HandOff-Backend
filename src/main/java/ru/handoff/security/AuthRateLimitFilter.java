@@ -20,8 +20,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Lightweight bounded in-memory rate limiter for {@code POST /api/v1/auth/login} and
- * {@code POST /api/v1/auth/refresh}. Uses {@link HttpServletRequest#getRemoteAddr()} as the
+ * Lightweight bounded in-memory rate limiter for {@code POST /api/v1/auth/login},
+ * {@code /refresh}, {@code /logout}, {@code /password-reset/request}, and
+ * {@code /password-reset/confirm}. Uses {@link HttpServletRequest#getRemoteAddr()} as the
  * bucket key and never trusts unverified {@code X-Forwarded-For} headers.
  */
 @Slf4j
@@ -37,6 +38,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login");
     private static final PathPatternRequestMatcher REFRESH_MATCHER =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh");
+    private static final PathPatternRequestMatcher LOGOUT_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout");
+    private static final PathPatternRequestMatcher PASSWORD_RESET_REQUEST_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request");
+    private static final PathPatternRequestMatcher PASSWORD_RESET_CONFIRM_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm");
 
     private final AuthRateLimitProperties properties;
     private final ApiErrorResponseWriter apiErrorResponseWriter;
@@ -67,7 +74,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (!properties.isEnabled()) {
             return true;
         }
-        return !LOGIN_MATCHER.matches(request) && !REFRESH_MATCHER.matches(request);
+        return !LOGIN_MATCHER.matches(request)
+                && !REFRESH_MATCHER.matches(request)
+                && !LOGOUT_MATCHER.matches(request)
+                && !PASSWORD_RESET_REQUEST_MATCHER.matches(request)
+                && !PASSWORD_RESET_CONFIRM_MATCHER.matches(request);
     }
 
     @Override
