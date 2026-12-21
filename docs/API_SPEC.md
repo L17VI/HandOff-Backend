@@ -68,6 +68,8 @@
   "blockReason": null,
   "effectiveMaxBookingDays": 14,
   "effectiveMinAdvanceHours": 24,
+  "maxBookingDaysOverride": null,
+  "minAdvanceHoursOverride": 24,
   "allowedTaskTypes": [
     { "id": 1, "code": "EXHIBITION", "name": "Выставка" },
     { "id": 2, "code": "DEFENSE", "name": "Защита" }
@@ -87,7 +89,9 @@
       "isMandatoryHint": true,
       "note": "Для подключения к ноутбуку"
     }
-  ]
+  ],
+  "isArchived": false,
+  "archivedAt": null
 }
 ```
 
@@ -147,7 +151,27 @@
     }
   ],
   "extensions": [],
-  "returnIssues": []
+  "returnIssues": [],
+  "statusHistory": [
+    {
+      "id": 1,
+      "fromStatus": null,
+      "toStatus": "PENDING",
+      "changedByUserId": 7,
+      "changedByFullName": "Иванов Иван Иванович",
+      "comment": "Заявка создана",
+      "changedAt": "2026-12-02T10:05:00Z"
+    },
+    {
+      "id": 2,
+      "fromStatus": "PENDING",
+      "toStatus": "APPROVED",
+      "changedByUserId": 2,
+      "changedByFullName": "Петров Пётр Петрович",
+      "comment": "Заявка одобрена",
+      "changedAt": "2026-12-02T11:20:00Z"
+    }
+  ]
 }
 ```
 
@@ -167,8 +191,12 @@
 | Метод и путь | Доступ | Запрос / Параметры | Ответ и бизнес-логика |
 | --- | --- | --- | --- |
 | `POST /auth/login` | Публичный | `{ "email", "password" }` | Проверяет `password_hash` и `users.is_active = TRUE`. Возвращает `{ "accessToken", "refreshToken", "tokenType": "Bearer", "expiresIn" }`. При неактивной учётной записи — `403 Forbidden`. |
-| `POST /auth/refresh` | Публичный | `{ "refreshToken" }` | Проверяет валидность refresh-токена и `is_active`, возвращает новую пару токенов. |
+| `POST /auth/refresh` | Публичный | `{ "refreshToken" }` | Проверяет валидность refresh-токена и `is_active`, выполняет **ротацию** refresh-токена (прежний токен отзывается) и возвращает новую пару токенов. |
+| `POST /auth/logout` | Публичный | `{ "refreshToken" }` | Отзывает переданный `refreshToken`. Возвращает `204 No Content`. |
+| `POST /auth/password-reset/request` | Публичный | `{ "email" }` | Создаёт одноразовый токен сброса пароля и отправляет ссылку на Email (если аккаунт существует и активен). Всегда возвращает `202 Accepted` с общим сообщением (защита от перечисления пользователей). |
+| `POST /auth/password-reset/confirm` | Публичный | `{ "token", "newPassword" }` | Проверяет одноразовый токен сброса и его срок действия, обновляет `password_hash` и отзывает активные refresh-токены. Возвращает `204 No Content`. |
 | `GET /users/me` | Все роли | — | Возвращает `UserProfileDto` текущего пользователя с его активными ролями. |
+| `POST /users/me/change-password` | Все роли | `{ "currentPassword", "newPassword" }` | Смена собственного пароля текущего пользователя с проверкой `currentPassword` и отзывом старых refresh-токенов. Возвращает `204 No Content`. |
 | `GET /users` | `ADMIN`, `CURATOR` | Query: `role`, `isTrusted`, `isActive`, `search` | Список пользователей (для куратора — справочно для связи со студентами и поиска контактов `phoneOrTelegram`). |
 | `POST /users` | `ADMIN` | `{ "email", "password", "fullName", "phoneOrTelegram?", "isTrusted?", "roleCode", "eventId?", "validUntil?" }` | Создаёт запись в `users` и первичную роль в `user_roles` (с заполнением `assigned_by_id`). При дубликате email — `409 Conflict`. |
 | `PATCH /users/{id}` | `ADMIN` | `{ "fullName?", "phoneOrTelegram?", "isTrusted?", "isActive?" }` | Изменяет профиль, статус активности или флаг доверенного студента (`is_trusted`). |
@@ -181,10 +209,17 @@
 | --- | --- | --- | --- |
 | `GET /categories` | Все роли | — | Список категорий из `equipment_categories` (`id`, `code`, `name`, `description`). |
 | `POST /categories` | `ADMIN` | `{ "code", "name", "description?" }` | Создаёт новую категорию оборудования. |
+| `PUT /categories/{id}` | `ADMIN` | `{ "code", "name", "description?" }` | Обновляет категорию оборудования. |
+| `DELETE /categories/{id}` | `ADMIN` | — | Удаляет категорию оборудования (при наличии ссылок — `409 Conflict`). Возвращает `204 No Content`. |
 | `GET /task-types` | Все роли | — | Список типов задач из `task_types` (`EXHIBITION`, `DEFENSE`, `TEST`). |
-| `GET /storage-locations` | `ADMIN`, `CURATOR` | Query: `locationType`, `building`, `room` | Список мест хранения (`storage_locations`). Студентам прямой доступ к справочнику коробок закрыт. |
+| `POST /task-types` | `ADMIN` | `{ "code", "name", "description?" }` | Создаёт новый тип задачи. |
+| `PUT /task-types/{id}` | `ADMIN` | `{ "code", "name", "description?" }` | Обновляет тип задачи. |
+| `DELETE /task-types/{id}` | `ADMIN` | — | Удаляет тип задачи (при наличии ссылок — `409 Conflict`). Возвращает `204 No Content`. |
+| `GET /storage-locations` | `ADMIN`, `CURATOR` | Query: `locationType`, `building`, `room`, `includeArchived` | Список мест хранения (`storage_locations`), по умолчанию без архивных (`isArchived`, `archivedAt`). Студентам прямой доступ к справочнику коробок закрыт. |
 | `POST /storage-locations` | `ADMIN` | `{ "locationType", "building?", "room", "sector?", "boxNumber?", "notes?" }` | Создаёт новое место хранения (`room` обязателен). |
 | `PUT /storage-locations/{id}` | `ADMIN` | Тело аналогично `POST` | Обновляет адрес хранения. |
+| `POST /storage-locations/{id}/archive` | `ADMIN` | — | Архивирует место хранения (`isArchived = true`, `archivedAt = NOW()`). |
+| `POST /storage-locations/{id}/unarchive` | `ADMIN` | — | Разархивирует место хранения (`isArchived = false`, `archivedAt = null`). |
 | `GET /settings` | `ADMIN`, `CURATOR` | — | Возвращает все параметры `booking_settings` (ключ, значение, тип, описание). |
 | `PATCH /settings/{settingKey}` | `ADMIN` | `{ "settingValue": "48" }` | Обновляет значение настройки с валидацией по `value_type` (`INT`, `BOOLEAN`, `STRING`), фиксирует `updated_by_user_id` и `updated_at`. |
 
@@ -192,13 +227,19 @@
 
 | Метод и путь | Доступ | Запрос / Параметры | Ответ и бизнес-логика |
 | --- | --- | --- | --- |
-| `GET /equipment-models` | Все роли | Query: `categoryId`, `taskTypeId`, `startDate`, `endDate`, `search`, `includeBlocked` (только `ADMIN`) | Основной каталог для студента. По умолчанию скрывает модели с `is_booking_blocked = TRUE` и модели без единого экземпляра в статусе `WORKING` (и с `unit.is_booking_blocked = FALSE`). Рассчитывает `availableUnitsCount` на интервал `[startDate, endDate]`, вычитая экземпляры из заявок в статусах `APPROVED`, `ISSUED`, `OVERDUE`. Внешние позиции (`EXTERNAL` / `EXTERNAL_VENUE`) возвращаются с `bookable = false` и пометкой «Уточнить доступность». Поле `boxNumber` скрыто. |
-| `GET /equipment-models/{id}` | Все роли | Query: `startDate`, `endDate` | Возвращает `EquipmentModelDetailDto`: характеристики (`specs`), разрешённые типы задач, доступное количество на даты, общие секторы хранения и объединённый список рекомендаций (привязанных как к `source_model_id = id`, так и к `source_category_id = model.category_id`). |
+| `GET /equipment-models` | Все роли | Query: `categoryId`, `taskTypeId`, `startDate`, `endDate`, `search`, `includeBlocked` (только `ADMIN`), `includeArchived` (только `ADMIN`) | Основной каталог для студента. По умолчанию скрывает архивные (`is_archived = TRUE`), модели с `is_booking_blocked = TRUE` и модели без единого экземпляра в статусе `WORKING` (и с `unit.is_booking_blocked = FALSE`). Рассчитывает `availableUnitsCount` на интервал `[startDate, endDate]`, вычитая экземпляры из заявок в статусах `APPROVED`, `ISSUED`, `OVERDUE`. Внешние позиции (`EXTERNAL` / `EXTERNAL_VENUE`) возвращаются с `bookable = false` и пометкой «Уточнить доступность». Поле `boxNumber` скрыто. |
+| `GET /equipment-models/{id}` | Все роли | Query: `startDate`, `endDate` | Возвращает `EquipmentModelDetailDto`: характеристики (`specs`), `maxBookingDaysOverride`, `minAdvanceHoursOverride`, `isArchived`, `archivedAt`, разрешённые типы задач, доступное количество на даты, общие секторы хранения и объединённый список рекомендаций (привязанных как к `source_model_id = id`, так и к `source_category_id = model.category_id`). |
+| `GET /equipment-models/{id}/availability` | Все роли | Query: `from`, `to` (обязательные) | Возвращает `ModelAvailabilityCalendarDto` — агрегированный календарь доступности модели по дням (`date`, `totalUnits`, `occupiedUnits`, `availableUnits`) без раскрытия заявок и данных других пользователей. |
 | `POST /equipment-models` | `ADMIN` | `{ "name", "brand?", "model?", "categoryId", "photoUrl?", "specs?", "maxBookingDaysOverride?", "minAdvanceHoursOverride?", "allowedTaskTypeIds": [1, 2] }` | Создаёт карточку модели и записи в `equipment_model_allowed_task_types`. |
 | `PUT /equipment-models/{id}` | `ADMIN` | Тело аналогично `POST` + `{ "isBookingBlocked", "blockReason?" }` | Обновляет карточку модели. Если `isBookingBlocked = true`, поле `blockReason` обязательно (`400 Bad Request`). |
-| `GET /equipment-units` | `ADMIN`, `CURATOR`, `EVENT_CURATOR` | Query: `modelId`, `conditionStatus`, `ownerInfo`, `storageLocationId`, `freeFrom`, `freeTo` | Список конкретных физических экземпляров с инвентарными/серийными номерами и точными адресами. Используется куратором при подборе экземпляров и администратором при ревизии. |
+| `POST /equipment-models/{id}/archive` | `ADMIN` | — | Архивирует модель оборудования (`isArchived = true`, `archivedAt = NOW()`). |
+| `POST /equipment-models/{id}/unarchive` | `ADMIN` | — | Разархивирует модель оборудования (`isArchived = false`, `archivedAt = null`). |
+| `GET /equipment-units` | `ADMIN`, `CURATOR`, `EVENT_CURATOR` | Query: `modelId`, `conditionStatus`, `ownerInfo`, `storageLocationId`, `freeFrom`, `freeTo`, `includeArchived` | Список конкретных физических экземпляров с инвентарными/серийными номерами и точными адресами (по умолчанию без архивных). Используется куратором при подборе экземпляров и администратором при ревизии. |
 | `POST /equipment-units` | `ADMIN` | `{ "modelId", "inventoryNumber", "serialNumber?", "ownerInfo", "requiresUniversityPass", "conditionStatus", "conditionNotes?", "storageLocationId" }` | Добавляет новый физический экземпляр в каталог. |
 | `PUT /equipment-units/{id}` | `ADMIN` | Поля экземпляра + `{ "isBookingBlocked", "blockReason?" }` | Основной инструмент списания и вывода из эксплуатации после споров (А5): перевод `conditionStatus` в `DEFECTIVE` / `IN_REPAIR` / `LOST` / `WRITTEN_OFF` или установка `isBookingBlocked = true` (с обязательным `blockReason`), что сразу скрывает экземпляр из доступной выдачи. |
+| `POST /equipment-units/{id}/archive` | `ADMIN` | — | Архивирует физический экземпляр оборудования (`isArchived = true`, `archivedAt = NOW()`). |
+| `POST /equipment-units/{id}/unarchive` | `ADMIN` | — | Разархивирует физический экземпляр оборудования (`isArchived = false`, `archivedAt = null`). |
+| `GET /recommendations` | Все роли | Query: `sourceType`, `sourceCategoryId`, `sourceModelId`, `recommendedModelId` | Возвращает список рекомендаций («с этим также берут») с опциональной фильтрацией. |
 | `POST /recommendations` | `ADMIN` | `{ "sourceCategoryId?", "sourceModelId?", "recommendedModelId", "recommendedQuantity", "isMandatoryHint?", "note?" }` | Создаёт рекомендацию («с этим также берут»). Валидация XOR: заполнено ровно одно из `sourceCategoryId` / `sourceModelId`, и `sourceModelId != recommendedModelId`. |
 | `DELETE /recommendations/{id}` | `ADMIN` | — | Удаляет рекомендацию. |
 
@@ -206,10 +247,13 @@
 
 | Метод и путь | Доступ | Запрос / Параметры | Ответ и бизнес-логика |
 | --- | --- | --- | --- |
-| `GET /events` | Все роли | Query: `dateFrom`, `dateTo`, `eventType` | Список мероприятий (`id`, `title`, `eventType`, `venue`, `description`, `startDate`, `endDate`, `createdByUserId`). |
+| `GET /events` | Все роли | Query: `dateFrom`, `dateTo`, `eventType`, `includeArchived` | Список мероприятий (`id`, `title`, `eventType`, `venue`, `description`, `startDate`, `endDate`, `createdByUserId`, `isArchived`, `archivedAt`). По умолчанию архивные скрыты. |
 | `GET /events/{id}` | Все роли | — | Детальная карточка мероприятия. |
 | `POST /events` | `ADMIN`, `CURATOR` | `{ "title", "eventType", "venue?", "description?", "startDate", "endDate" }` | Создаёт мероприятие (`endDate > startDate`), записывает `created_by_user_id`. |
 | `PUT /events/{id}` | `ADMIN`, `CURATOR` | Тело аналогично `POST` | Обновляет параметры мероприятия. |
+| `POST /events/{id}/archive` | `ADMIN`, `CURATOR` | — | Архивирует мероприятие (`isArchived = true`, `archivedAt = NOW()`). |
+| `POST /events/{id}/unarchive` | `ADMIN`, `CURATOR` | — | Разархивирует мероприятие (`isArchived = false`, `archivedAt = null`). |
+| `DELETE /events/{id}` | `ADMIN` | — | Удаляет мероприятие без связанных заявок (при наличии заявок — `409 Conflict`). Возвращает `204 No Content`. |
 
 ### 3.5. Заявки на бронирование (основной поток)
 
@@ -260,7 +304,8 @@
 | Метод и путь | Доступ | Запрос / Параметры | Логика, переходы статусов и уведомления |
 | --- | --- | --- | --- |
 | `GET /requests` | Все роли | Query: `mine` (`true`/`false`), `status`, `taskTypeId`, `eventId`, `needsReturnVerification` (`true`/`false`), `hasPendingExtension` (`true`/`false`), `modelId`, `dateFrom`, `dateTo` | `STUDENT` видит только `mine=true`. `EVENT_CURATOR` — только свои и заявки по своему `event_id`. `CURATOR` и `ADMIN` — все. При фильтрации `status=PENDING` поддерживается сортировка по `booking_settings.task_type_priority_order` (`EXHIBITION > DEFENSE > TEST`) и дате создания. Флаг `needsReturnVerification=true` возвращает заявки с `status = 'RETURNED' AND received_by_user_id IS NULL`. |
-| `GET /requests/{id}` | Инициатор, `CURATOR`, `ADMIN`, профильный `EVENT_CURATOR` | — | Возвращает `RequestDetailDto`. Раскрывает `assignedUnits` с `storageLocation.boxNumber` только начиная со статуса `APPROVED`. |
+| `GET /requests/{id}` | Инициатор, `CURATOR`, `ADMIN`, профильный `EVENT_CURATOR` | — | Возвращает `RequestDetailDto` (включая `statusHistory`). Раскрывает `assignedUnits` с `storageLocation.boxNumber` только начиная со статуса `APPROVED`. |
+| `GET /requests/{id}/history` | Инициатор, `CURATOR`, `ADMIN`, профильный `EVENT_CURATOR` | — | Возвращает полную хронологическую историю смены статусов заявки (`List<RequestStatusHistoryDto>`). |
 | `POST /requests/{id}/approve` | `ADMIN`, `CURATOR`, профильный `EVENT_CURATOR` | Опционально: `{ "unitAssignments": [{ "requestItemId": 201, "unitIds": [31] }] }` | Перевод `PENDING` → `APPROVED`. Если `unitAssignments` не передан, сервер сам подбирает свободные экземпляры (предпочитая `AUDITORIUM` перед `ADMIN_HOME`). Проверки: количество `unitIds` совпадает с `quantity`; все экземпляры свободны на `[startDate, endDate]`; если среди выбранных экземпляров есть `owner_info = 'PERSONAL_ADMIN'`, доступ разрешён только `ADMIN` (иначе `409 Conflict`). Побочные эффекты в транзакции: записывает `request_item_units`, заполняет `reviewed_by_user_id` и `reviewed_at`. Автоматически переводит в `REJECTED` (с `rejection_reason = "Оборудование зарезервировано по другой заявке"`) только те `PENDING`-заявки на пересекающиеся даты, для которых после резерва не остаётся достаточного количества свободных экземпляров. Отправляет `REQUEST_APPROVED` победителю и `REQUEST_REJECTED` отклонённым студентам. |
 | `POST /requests/{id}/reject` | `ADMIN`, `CURATOR`, профильный `EVENT_CURATOR` | `{ "rejectionReason": "string (обязательно, непустое)" }` | Перевод `PENDING` → `REJECTED`. Записывает `rejection_reason`, `reviewed_by_user_id`, `reviewed_at`. Отправляет уведомление `REQUEST_REJECTED`. |
 | `POST /requests/{id}/pickup` | Инициатор заявки (также `CURATOR`, `ADMIN`, профильный `EVENT_CURATOR`) | — | Перевод `APPROVED` → `ISSUED`. Доступно в день начала брони (`CURRENT_DATE >= DATE(start_date)`). Записывает `actual_issued_at = NOW()`, `issued_by_user_id = currentUserId`. |
@@ -275,15 +320,24 @@
 | `POST /requests/{id}/extensions` | Инициатор заявки | `{ "newEndDate": "2026-12-07T18:00:00Z", "reason": "Не успели закончить замеры" }` | Поток А2 (запрос продления). Проверяет `booking_settings.allow_student_extensions = true`, статус заявки `ISSUED` или `OVERDUE`, `newEndDate > request.endDate` и `newEndDate > NOW()`, отсутствие активного продления (`has_pending_extension = false`) и соблюдение максимального срока бронирования (`newEndDate - startDate`). Для доверенного студента (`is_trusted = TRUE`): если все назначенные `unit_id` свободны на интервал `(old_end_date, new_end_date]`, нет конкурирующих `PENDING`-заявок и среди назначенных экземпляров нет `owner_info = 'PERSONAL_ADMIN'`, продление сразу сохраняется в `request_extensions` со статусом `APPROVED`, `requests.end_date` обновляется на `newEndDate`, а статус `OVERDUE` снимается обратно в `ISSUED`. В остальных случаях: создаётся запись в `request_extensions` со статусом `PENDING` (`old_end_date = request.end_date`), а у заявки ставится `has_pending_extension = TRUE`. |
 | `POST /requests/{id}/extensions/{extensionId}/approve` | `ADMIN`, `CURATOR`, профильный `EVENT_CURATOR` | — | Проверяет, что `extension.status == 'PENDING'`, заявка находится в статусе `ISSUED` или `OVERDUE` и все назначенные экземпляры свободны на `(old_end_date, new_end_date]`. Если среди назначенных экземпляров есть `owner_info = 'PERSONAL_ADMIN'`, доступ разрешён только `ADMIN` (иначе `409 Conflict`, как в `/approve`). В одной транзакции: переводит `request_extensions.status` в `APPROVED` (фиксируя `reviewed_by_user_id`, `reviewed_at`), обновляет `requests.end_date = new_end_date`, сбрасывает `requests.has_pending_extension = FALSE`, и если заявка была в `OVERDUE` — возвращает её в `ISSUED`. Создаёт уведомление `EXTENSION_DECISION`. |
 | `POST /requests/{id}/extensions/{extensionId}/reject` | `ADMIN`, `CURATOR`, профильный `EVENT_CURATOR` | `{ "rejectionReason": "string (обязательно)" }` | Переводит `request_extensions.status` в `REJECTED`, сохраняет `rejection_reason`, `reviewed_by_user_id`, `reviewed_at`, сбрасывает `requests.has_pending_extension = FALSE`. Прежний `requests.end_date` сохраняется. Создаёт уведомление `EXTENSION_DECISION`. |
-| `PATCH /requests/{id}/issues/{issueId}` | `ADMIN` | `{ "isResolved": true, "resolutionNotes": "Студент возместил кабель" }` | Поток А5 (учёт урегулирования). Позволяет администратору зафиксировать итог личного урегулирования инцидента в `return_issues`, при этом финальный статус заявки `DISPUTE` сохраняется в истории. |
+| `PATCH /requests/{id}/issues/{issueId}` | `ADMIN` | `{ "isResolved": true, "resolutionNotes": "Студент возместил кабель" }` | Поток А5 (учёт урегулирования). Позволяет администратору зафиксировать итог личного урегулирования инцидента в `return_issues`. Выполняет автоматический переход статуса заявки: если все инциденты по заявке закрыты (`isResolved = true`), `DISPUTE` → `RETURNED`; при повторном открытии инцидента (`isResolved = false`) `RETURNED` → `DISPUTE`. Переход фиксируется в `statusHistory`. |
 
-### 3.7. Web-уведомления
+### 3.7. Загрузка и выдача фотографий
+
+| Метод и путь | Доступ | Запрос / Параметры | Логика |
+| --- | --- | --- | --- |
+| `POST /files/photos` | Все роли | `multipart/form-data`, часть `file` | Проверяет тип изображения по magic bytes (JPEG, PNG, WebP), размер файла (`PHOTO_STORAGE_MAX_FILE_SIZE_BYTES`, по умолчанию 5 МБ), сохраняет под сгенерированным именем и возвращает `201 Created` с `{ "filename", "url", "contentType", "sizeBytes" }`. |
+| `GET /files/photos/{filename}` | Публичный | Path: `filename` | Проверяет имя файла от path traversal и возвращает бинарное содержимое изображения с `Content-Type`, `Content-Disposition: inline` и `Cache-Control: public, max-age=31536000, immutable`. |
+
+### 3.8. Web-уведомления и real-time SSE
 
 | Метод и путь | Доступ | Запрос / Параметры | Логика |
 | --- | --- | --- | --- |
 | `GET /notifications` | Все роли | Query: `unreadOnly` (`true`/`false`), `page`, `size` | Возвращает список уведомлений текущего пользователя из `notifications` (`id`, `requestId`, `notificationType`, `title`, `message`, `isRead`, `readAt`, `createdAt`), отсортированный по `created_at DESC` (использует индекс `idx_notifications_user_unread`). |
 | `PATCH /notifications/{id}/read` | Владелец уведомления | — | Проставляет `is_read = TRUE` и `read_at = NOW()` (удовлетворяет `CHECK`-ограничению `is_read = TRUE => read_at IS NOT NULL`). |
 | `POST /notifications/read-all` | Все роли | — | Массово отмечает все непрочитанные уведомления текущего пользователя прочитанными с фиксацией `read_at = NOW()`. |
+| `POST /notifications/stream-ticket` | Все роли | — | Выпускает короткоживущий **одноразовый** тикет (`201 Created`, `{ "ticket", "expiresAt" }`, по умолчанию TTL 30 с) для подключения к SSE. Тикет хранится на сервере только в виде SHA-256 хэша (сырой тикет не логируется). |
+| `GET /notifications/stream` | По одноразовому тикету | Query: `ticket` | Открывает поток `text/event-stream` (**JWT в URL не передаётся и не принимается**). Тикет атомарно удаляется при первом использовании; невалидный/истёкший тикет — `401 Unauthorized`, неактивный пользователь — `403 Forbidden`. При подключении приходит событие `connected`, далее — события `notification` (`id`, `data: NotificationDto`) после коммита транзакции. Число одновременных SSE-подключений на пользователя ограничено (`SSE_MAX_CONNECTIONS_PER_USER`, по умолчанию `5`; при превышении старое соединение закрывается). |
 
 ## 4. Фоновые системные задачи (планировщик)
 

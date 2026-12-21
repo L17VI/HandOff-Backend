@@ -42,6 +42,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request");
     private static final PathPatternRequestMatcher PASSWORD_RESET_CONFIRM_MATCHER =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm");
+    private static final PathPatternRequestMatcher NOTIFICATION_STREAM_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/notifications/stream");
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -80,7 +82,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 || REFRESH_MATCHER.matches(request)
                 || LOGOUT_MATCHER.matches(request)
                 || PASSWORD_RESET_REQUEST_MATCHER.matches(request)
-                || PASSWORD_RESET_CONFIRM_MATCHER.matches(request);
+                || PASSWORD_RESET_CONFIRM_MATCHER.matches(request)
+                || NOTIFICATION_STREAM_MATCHER.matches(request);
     }
 
     @Override

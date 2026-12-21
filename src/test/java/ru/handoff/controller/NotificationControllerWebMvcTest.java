@@ -26,6 +26,7 @@ import ru.handoff.security.JwtService;
 import ru.handoff.security.RestAccessDeniedHandler;
 import ru.handoff.security.RestAuthenticationEntryPoint;
 import ru.handoff.service.NotificationService;
+import ru.handoff.service.NotificationSseService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -66,6 +67,9 @@ class NotificationControllerWebMvcTest {
 
     @MockitoBean
     private NotificationService notificationService;
+
+    @MockitoBean
+    private NotificationSseService notificationSseService;
 
     @MockitoBean
     private JwtService jwtService;
