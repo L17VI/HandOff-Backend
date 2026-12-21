@@ -83,6 +83,66 @@ public class EmailNotificationService {
         }
     }
 
+    /**
+     * Sends a password reset email containing a single-use link when mail delivery is enabled
+     * and a {@link JavaMailSender} bean is available. Never logs {@code resetLink} or token values.
+     */
+    public void sendPasswordResetEmail(
+            Long recipientUserId,
+            String recipientEmail,
+            String resetLink,
+            long ttlMinutes
+    ) {
+        if (!mailProperties.isEnabled()) {
+            return;
+        }
+        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+        if (mailSender == null) {
+            return;
+        }
+        if (recipientEmail == null || recipientEmail.isBlank()
+                || recipientEmail.indexOf('\r') >= 0 || recipientEmail.indexOf('\n') >= 0) {
+            return;
+        }
+        String trimmedRecipient = recipientEmail.trim();
+        if (!BASIC_EMAIL_PATTERN.matcher(trimmedRecipient).matches()) {
+            log.warn("Skipped password reset email due to invalid recipient address format: recipientUserId={}",
+                    recipientUserId);
+            return;
+        }
+        if (resetLink == null || resetLink.isBlank()
+                || resetLink.indexOf('\r') >= 0 || resetLink.indexOf('\n') >= 0) {
+            log.warn("Skipped password reset email due to invalid reset link: recipientUserId={}",
+                    recipientUserId);
+            return;
+        }
+
+        String sanitizedFrom = sanitizeHeaderValue(mailProperties.getFrom());
+        if (sanitizedFrom.isEmpty()) {
+            sanitizedFrom = DEFAULT_FROM;
+        }
+        String sanitizedSubject = sanitizeHeaderValue("Восстановление пароля — Handoff");
+        String body = "Здравствуйте!\n\n"
+                + "Был запрошен сброс пароля для вашей учётной записи Handoff.\n"
+                + "Чтобы установить новый пароль, перейдите по ссылке (действительна "
+                + ttlMinutes + " мин.):\n"
+                + resetLink + "\n\n"
+                + "Если вы не запрашивали сброс пароля, просто проигнорируйте это письмо.\n";
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(sanitizedFrom);
+        message.setTo(trimmedRecipient);
+        message.setSubject(sanitizedSubject);
+        message.setText(body);
+
+        try {
+            mailSender.send(message);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to send password reset email: recipientUserId={}, error={}",
+                    recipientUserId, ex.getClass().getSimpleName());
+        }
+    }
+
     private static String sanitizeHeaderValue(String value) {
         if (value == null) {
             return "";

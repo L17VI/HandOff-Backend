@@ -739,6 +739,7 @@ class UserManagementIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "roleCode", "EVENT_CURATOR",
                                 "eventId", 9999999L,
+                                "validFrom", t1,
                                 "validUntil", t2
                         ))))
                 .andExpect(status().isNotFound());

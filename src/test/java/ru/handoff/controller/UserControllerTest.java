@@ -5,6 +5,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.handoff.dto.AssignUserRoleRequest;
+import ru.handoff.dto.ChangePasswordRequest;
 import ru.handoff.dto.CreateUserRequest;
 import ru.handoff.dto.UpdateUserRequest;
 import ru.handoff.entity.RoleCode;
@@ -33,6 +34,10 @@ class UserControllerTest {
 
         assertThatThrownBy(() -> controller.getCurrentUser(null))
                 .isInstanceOf(UnauthorizedException.class);
+        assertThatThrownBy(() -> controller.changePassword(
+                new ChangePasswordRequest(ephemeralPassword, ephemeralPassword + "-new"),
+                null
+        )).isInstanceOf(UnauthorizedException.class);
         assertThatThrownBy(() -> controller.createUser(
                 new CreateUserRequest(
                         "user@handoff.local",

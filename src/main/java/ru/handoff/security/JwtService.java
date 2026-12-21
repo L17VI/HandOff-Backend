@@ -43,10 +43,14 @@ public class JwtService {
     }
 
     public String generateAccessToken(Long userId, String email) {
-        return generateToken(userId, email, JwtTokenType.ACCESS, jwtProperties.getAccessExpirationSeconds());
+        return generateToken(userId, email, JwtTokenType.ACCESS, jwtProperties.getAccessExpirationSeconds()).token();
     }
 
     public String generateRefreshToken(Long userId, String email) {
+        return issueRefreshToken(userId, email).token();
+    }
+
+    public IssuedJwtToken issueRefreshToken(Long userId, String email) {
         return generateToken(userId, email, JwtTokenType.REFRESH, jwtProperties.getRefreshExpirationSeconds());
     }
 
@@ -117,7 +121,7 @@ public class JwtService {
         return jwtProperties.getAccessExpirationSeconds();
     }
 
-    private String generateToken(Long userId, String email, JwtTokenType tokenType, long ttlSeconds) {
+    private IssuedJwtToken generateToken(Long userId, String email, JwtTokenType tokenType, long ttlSeconds) {
         if (userId == null) {
             throw new IllegalArgumentException("userId must not be null");
         }
@@ -125,11 +129,12 @@ public class JwtService {
             throw new IllegalArgumentException("email must not be blank");
         }
 
+        String tokenId = UUID.randomUUID().toString();
         Instant now = clock.instant();
         Instant expiresAt = now.plusSeconds(ttlSeconds);
 
-        return Jwts.builder()
-                .id(UUID.randomUUID().toString())
+        String token = Jwts.builder()
+                .id(tokenId)
                 .subject(String.valueOf(userId))
                 .claim(CLAIM_EMAIL, email)
                 .claim(CLAIM_TOKEN_TYPE, tokenType.name())
@@ -137,6 +142,17 @@ public class JwtService {
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
+        return new IssuedJwtToken(token, tokenId, now, expiresAt);
+    }
+
+    public record IssuedJwtToken(String token, String tokenId, Instant issuedAt, Instant expiresAt) {
+        @Override
+        public String toString() {
+            return "IssuedJwtToken[token=***"
+                    + ", tokenId=" + tokenId
+                    + ", issuedAt=" + issuedAt
+                    + ", expiresAt=" + expiresAt + "]";
+        }
     }
 
     private static Long parseUserId(String subject) {

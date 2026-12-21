@@ -36,6 +36,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login");
     private static final PathPatternRequestMatcher REFRESH_MATCHER =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh");
+    private static final PathPatternRequestMatcher LOGOUT_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout");
+    private static final PathPatternRequestMatcher PASSWORD_RESET_REQUEST_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/password-reset/request");
+    private static final PathPatternRequestMatcher PASSWORD_RESET_CONFIRM_MATCHER =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/password-reset/confirm");
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -69,8 +75,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // Allow login and refresh requests even if the client sends an expired or stale Bearer header.
-        return LOGIN_MATCHER.matches(request) || REFRESH_MATCHER.matches(request);
+        // Allow public auth endpoints even if the client sends an expired or stale Bearer header.
+        return LOGIN_MATCHER.matches(request)
+                || REFRESH_MATCHER.matches(request)
+                || LOGOUT_MATCHER.matches(request)
+                || PASSWORD_RESET_REQUEST_MATCHER.matches(request)
+                || PASSWORD_RESET_CONFIRM_MATCHER.matches(request);
     }
 
     @Override

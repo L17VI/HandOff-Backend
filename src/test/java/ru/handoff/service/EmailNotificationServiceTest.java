@@ -152,4 +152,73 @@ class EmailNotificationServiceTest {
 
         verify(mailSender).send(any(SimpleMailMessage.class));
     }
+
+    @Test
+    void shouldSendPasswordResetEmailWithSanitizedHeaders() {
+        MailProperties props = new MailProperties();
+        props.setEnabled(true);
+        props.setFrom("sender@handoff.local\r\nBcc: attacker@evil.test");
+        when(mailSenderProvider.getIfAvailable()).thenReturn(mailSender);
+
+        EmailNotificationService service = new EmailNotificationService(mailSenderProvider, props);
+        service.sendPasswordResetEmail(
+                7L,
+                "student@handoff.local",
+                "http://localhost:5173/reset-password?token=opaque-test-token",
+                30L
+        );
+
+        ArgumentCaptor<SimpleMailMessage> captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(captor.capture());
+        SimpleMailMessage msg = captor.getValue();
+        assertThat(msg.getFrom()).doesNotContain("\r").doesNotContain("\n");
+        assertThat(msg.getSubject()).doesNotContain("\r").doesNotContain("\n");
+        assertThat(msg.getTo()).containsExactly("student@handoff.local");
+        assertThat(msg.getText())
+                .contains("http://localhost:5173/reset-password?token=opaque-test-token")
+                .contains("30 мин.");
+    }
+
+    @Test
+    void shouldSkipPasswordResetEmailWhenDisabledMissingSenderInvalidRecipientOrLink() {
+        MailProperties disabled = new MailProperties();
+        disabled.setEnabled(false);
+        EmailNotificationService disabledService = new EmailNotificationService(mailSenderProvider, disabled);
+        disabledService.sendPasswordResetEmail(1L, "a@b.local", "https://example.test/reset?token=x", 30L);
+        verify(mailSenderProvider, never()).getIfAvailable();
+
+        MailProperties enabled = new MailProperties();
+        enabled.setEnabled(true);
+        when(mailSenderProvider.getIfAvailable()).thenReturn(null);
+        EmailNotificationService noSenderService = new EmailNotificationService(mailSenderProvider, enabled);
+        assertThatCode(() -> noSenderService.sendPasswordResetEmail(
+                1L, "a@b.local", "https://example.test/reset?token=x", 30L))
+                .doesNotThrowAnyException();
+
+        when(mailSenderProvider.getIfAvailable()).thenReturn(mailSender);
+        noSenderService.sendPasswordResetEmail(1L, "not-an-email", "https://example.test/reset?token=x", 30L);
+        noSenderService.sendPasswordResetEmail(1L, "a@b.local\r\nBcc:evil@x", "https://example.test/reset?token=x", 30L);
+        noSenderService.sendPasswordResetEmail(1L, "a@b.local", "https://example.test/reset\r\ninjected", 30L);
+        noSenderService.sendPasswordResetEmail(1L, "a@b.local", "   ", 30L);
+        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void shouldSwallowMailExceptionOnPasswordResetEmail() {
+        MailProperties props = new MailProperties();
+        props.setEnabled(true);
+        props.setFrom("noreply@handoff.local");
+        when(mailSenderProvider.getIfAvailable()).thenReturn(mailSender);
+        doThrow(new MailSendException("SMTP down")).when(mailSender).send(any(SimpleMailMessage.class));
+
+        EmailNotificationService service = new EmailNotificationService(mailSenderProvider, props);
+        assertThatCode(() -> service.sendPasswordResetEmail(
+                7L,
+                "student@handoff.local",
+                "http://localhost:5173/reset-password?token=opaque-test-token",
+                30L
+        )).doesNotThrowAnyException();
+
+        verify(mailSender).send(any(SimpleMailMessage.class));
+    }
 }

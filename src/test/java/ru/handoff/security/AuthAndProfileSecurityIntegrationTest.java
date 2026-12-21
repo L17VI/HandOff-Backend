@@ -213,8 +213,17 @@ class AuthAndProfileSecurityIntegrationTest {
     void refreshShouldIssueNewTokensAndBypassStaleBearerHeaderAndRejectInvalidCases() throws Exception {
         String rawPassword = generatePassword();
         UserEntity user = persistUser("refresh-" + UUID.randomUUID() + "@handoff.local", rawPassword, true, true);
-        String validRefreshToken = jwtService.generateRefreshToken(user.getId(), user.getEmail());
-        String validAccessToken = jwtService.generateAccessToken(user.getId(), user.getEmail());
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", user.getEmail(),
+                                "password", rawPassword
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode loginBody = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        String validRefreshToken = loginBody.get("refreshToken").asString();
+        String validAccessToken = loginBody.get("accessToken").asString();
         String expiredAccessToken = issueExpiredToken(user.getId(), user.getEmail(), JwtTokenType.ACCESS);
         String expiredRefreshToken = issueExpiredToken(user.getId(), user.getEmail(), JwtTokenType.REFRESH);
 
@@ -231,9 +240,17 @@ class AuthAndProfileSecurityIntegrationTest {
                 .andReturn();
 
         JsonNode refreshedBody = objectMapper.readTree(refreshResult.getResponse().getContentAsString());
-        assertThat(refreshedBody.get("refreshToken").asString()).isNotEqualTo(validRefreshToken);
+        String rotatedRefreshToken = refreshedBody.get("refreshToken").asString();
+        assertThat(rotatedRefreshToken).isNotEqualTo(validRefreshToken);
         assertThat(jwtService.parseAccessToken(refreshedBody.get("accessToken").asString()).userId()).isEqualTo(user.getId());
-        assertThat(jwtService.parseRefreshToken(refreshedBody.get("refreshToken").asString()).userId()).isEqualTo(user.getId());
+        assertThat(jwtService.parseRefreshToken(rotatedRefreshToken).userId()).isEqualTo(user.getId());
+
+        // Reusing the previously rotated refresh token must be rejected with 401.
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", validRefreshToken))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
 
         // Blank refreshToken -> 400 Bad Request
         mockMvc.perform(post("/api/v1/auth/refresh")
@@ -260,7 +277,7 @@ class AuthAndProfileSecurityIntegrationTest {
         // Tampered and foreign-signed refresh tokens must be rejected with 401.
         mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tamperToken(validRefreshToken)))))
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", tamperToken(rotatedRefreshToken)))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
 
@@ -278,7 +295,7 @@ class AuthAndProfileSecurityIntegrationTest {
 
         mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", validRefreshToken))))
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", rotatedRefreshToken))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.error").value("Forbidden"));
@@ -290,7 +307,7 @@ class AuthAndProfileSecurityIntegrationTest {
 
         mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", validRefreshToken))))
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", rotatedRefreshToken))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
     }
