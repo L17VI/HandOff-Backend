@@ -22,6 +22,9 @@ class EventControllerTest {
     void createEventShouldRejectNullPrincipalWithUnauthorizedException() {
         EventController controller = new EventController(eventService);
 
+        assertThatThrownBy(() -> controller.getEvents(null, null, null, false, null))
+                .isInstanceOf(UnauthorizedException.class);
+
         assertThatThrownBy(() -> controller.createEvent(
                 new EventRequest("Test", EventType.INTERNAL, null, null, "2026-12-10", "2026-12-10"),
                 null

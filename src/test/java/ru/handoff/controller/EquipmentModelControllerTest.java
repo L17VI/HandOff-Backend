@@ -165,17 +165,19 @@ class EquipmentModelControllerTest {
                         1,
                         true,
                         "Для подключения"
-                ))
+                )),
+                false,
+                null
         );
 
         when(equipmentCatalogService.getCatalog(
-                1L, 2L, "2026-12-20", "2026-12-21", "Epson", false, studentPrincipal))
+                1L, 2L, "2026-12-20", "2026-12-21", "Epson", false, false, studentPrincipal))
                 .thenReturn(List.of(detailDto));
         when(equipmentCatalogService.getCatalog(
-                null, null, null, null, null, true, studentPrincipal))
+                null, null, null, null, null, true, false, studentPrincipal))
                 .thenThrow(new ForbiddenException("Only ADMIN can request blocked models"));
         when(equipmentCatalogService.getCatalog(
-                null, null, null, null, null, true, adminPrincipal))
+                null, null, null, null, null, true, false, adminPrincipal))
                 .thenReturn(List.of(detailDto));
         when(equipmentCatalogService.getModelDetails(12L, "2026-12-20", "2026-12-21"))
                 .thenReturn(detailDto);
@@ -313,7 +315,9 @@ class EquipmentModelControllerTest {
                 14,
                 24,
                 List.of(new TaskTypeSummaryDto(1L, "EXHIBITION", "Выставка")),
-                Instant.parse("2026-12-12T10:00:00Z")
+                Instant.parse("2026-12-12T10:00:00Z"),
+                false,
+                null
         );
 
         when(equipmentModelService.createEquipmentModel(any(CreateEquipmentModelRequest.class)))
@@ -362,7 +366,9 @@ class EquipmentModelControllerTest {
                 7,
                 12,
                 List.of(),
-                Instant.parse("2026-12-12T10:00:00Z")
+                Instant.parse("2026-12-12T10:00:00Z"),
+                false,
+                null
         );
 
         when(equipmentModelService.updateEquipmentModel(eq(12L), any(UpdateEquipmentModelRequest.class)))

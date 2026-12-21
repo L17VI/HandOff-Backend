@@ -45,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -82,12 +83,12 @@ class EquipmentCatalogServiceTest {
 
     @Test
     void includeBlockedShouldBeForbiddenForNonAdminAndRejectNullPrincipalWith401() {
-        assertThatThrownBy(() -> service.getCatalog(null, null, null, null, null, false, null))
+        assertThatThrownBy(() -> service.getCatalog(null, null, null, null, null, false, false, null))
                 .isInstanceOf(UnauthorizedException.class);
 
         for (RoleCode role : List.of(RoleCode.STUDENT, RoleCode.CURATOR, RoleCode.EVENT_CURATOR)) {
             AuthenticatedUserPrincipal principal = principalWithRole(role);
-            assertThatThrownBy(() -> service.getCatalog(null, null, null, null, null, true, principal))
+            assertThatThrownBy(() -> service.getCatalog(null, null, null, null, null, true, false, principal))
                     .isInstanceOf(ForbiddenException.class);
         }
 
@@ -100,11 +101,11 @@ class EquipmentCatalogServiceTest {
         when(availabilityService.parseOptionalAvailabilityWindow("2026-12-20", null, "startDate", "endDate"))
                 .thenThrow(new BadRequestException("startDate and endDate must both be provided together"));
 
-        assertThatThrownBy(() -> service.getCatalog(0L, null, null, null, null, false, student))
+        assertThatThrownBy(() -> service.getCatalog(0L, null, null, null, null, false, false, student))
                 .isInstanceOf(BadRequestException.class);
-        assertThatThrownBy(() -> service.getCatalog(null, -5L, null, null, null, false, student))
+        assertThatThrownBy(() -> service.getCatalog(null, -5L, null, null, null, false, false, student))
                 .isInstanceOf(BadRequestException.class);
-        assertThatThrownBy(() -> service.getCatalog(null, null, "2026-12-20", null, null, false, student))
+        assertThatThrownBy(() -> service.getCatalog(null, null, "2026-12-20", null, null, false, false, student))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> service.getModelDetails(null, null, null))
                 .isInstanceOf(BadRequestException.class);
@@ -128,7 +129,7 @@ class EquipmentCatalogServiceTest {
                 .thenReturn(List.of());
 
         List<EquipmentModelDetailDto> result = service.getCatalog(
-                null, null, null, null, "   ", true, admin);
+                null, null, null, null, "   ", true, false, admin);
 
         assertThat(result).isEmpty();
         verifyNoInteractions(equipmentUnitRepository, equipmentRecommendationRepository, bookingSettingRepository);
@@ -182,7 +183,7 @@ class EquipmentCatalogServiceTest {
                 .thenReturn(List.of(catRec, modelRec));
 
         List<EquipmentModelDetailDto> result = service.getCatalog(
-                null, null, "2026-12-20", "2026-12-20", null, false, student);
+                null, null, "2026-12-20", "2026-12-20", null, false, false, student);
 
         assertThat(result).hasSize(3);
 

@@ -37,40 +37,51 @@ class EquipmentModelSpecificationsTest {
         Root<EquipmentUnitEntity> unitRoot = mock(Root.class);
 
         Path isBookingBlockedPath = mock(Path.class);
+        Path isArchivedPath = mock(Path.class);
         Path unitModelPath = mock(Path.class);
         Path unitStatusPath = mock(Path.class);
         Path unitBlockedPath = mock(Path.class);
+        Path unitArchivedPath = mock(Path.class);
 
         when(root.get("isBookingBlocked")).thenReturn(isBookingBlockedPath);
+        when(root.get("isArchived")).thenReturn(isArchivedPath);
         when(query.subquery(Long.class)).thenReturn(unitSubquery);
         when(unitSubquery.from(EquipmentUnitEntity.class)).thenReturn(unitRoot);
         when(unitRoot.get("model")).thenReturn(unitModelPath);
         when(unitRoot.get("conditionStatus")).thenReturn(unitStatusPath);
         when(unitRoot.get("isBookingBlocked")).thenReturn(unitBlockedPath);
+        when(unitRoot.get("isArchived")).thenReturn(unitArchivedPath);
 
         Predicate notBlockedModel = mock(Predicate.class);
+        Predicate notArchivedModel = mock(Predicate.class);
         Predicate modelEq = mock(Predicate.class);
         Predicate statusEq = mock(Predicate.class);
         Predicate unitNotBlocked = mock(Predicate.class);
+        Predicate unitNotArchived = mock(Predicate.class);
         Predicate unitExists = mock(Predicate.class);
         Predicate combined = mock(Predicate.class);
 
         when(cb.isFalse(isBookingBlockedPath)).thenReturn(notBlockedModel);
+        when(cb.isFalse(isArchivedPath)).thenReturn(notArchivedModel);
         when(cb.literal(1L)).thenReturn(mock(Expression.class));
         when(cb.equal(unitModelPath, root)).thenReturn(modelEq);
         when(cb.equal(unitStatusPath, ConditionStatus.WORKING)).thenReturn(statusEq);
         when(cb.isFalse(unitBlockedPath)).thenReturn(unitNotBlocked);
+        when(cb.isFalse(unitArchivedPath)).thenReturn(unitNotArchived);
         when(cb.exists(unitSubquery)).thenReturn(unitExists);
+        when(cb.and(any(Predicate.class), any(Predicate.class))).thenReturn(combined);
         when(cb.and(any(Predicate[].class))).thenReturn(combined);
 
         Specification<EquipmentModelEntity> spec =
-                EquipmentModelSpecifications.withFilters(null, null, null, false);
+                EquipmentModelSpecifications.withFilters(null, null, null, false, false);
         Predicate result = spec.toPredicate(root, query, cb);
 
         assertThat(result).isSameAs(combined);
+        verify(cb).isFalse(isArchivedPath);
         verify(cb).isFalse(isBookingBlockedPath);
         verify(cb).equal(unitStatusPath, ConditionStatus.WORKING);
         verify(cb).isFalse(unitBlockedPath);
+        verify(cb).isFalse(unitArchivedPath);
         verify(cb).exists(unitSubquery);
     }
 
@@ -123,7 +134,7 @@ class EquipmentModelSpecificationsTest {
         when(cb.and(any(Predicate[].class))).thenReturn(combined);
 
         Specification<EquipmentModelEntity> spec =
-                EquipmentModelSpecifications.withFilters(5L, 2L, " 100%_Epson\\X ", true);
+                EquipmentModelSpecifications.withFilters(5L, 2L, " 100%_Epson\\X ", true, true);
         Predicate result = spec.toPredicate(root, query, cb);
 
         assertThat(result).isSameAs(combined);

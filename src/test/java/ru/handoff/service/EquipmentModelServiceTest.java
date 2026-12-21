@@ -11,13 +11,16 @@ import ru.handoff.dto.UpdateEquipmentModelRequest;
 import ru.handoff.entity.BookingSettingEntity;
 import ru.handoff.entity.EquipmentCategoryEntity;
 import ru.handoff.entity.EquipmentModelEntity;
+import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.SettingValueType;
 import ru.handoff.entity.TaskTypeEntity;
 import ru.handoff.exception.BadRequestException;
+import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.repository.BookingSettingRepository;
 import ru.handoff.repository.EquipmentCategoryRepository;
 import ru.handoff.repository.EquipmentModelRepository;
+import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.TaskTypeRepository;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -33,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -51,6 +55,9 @@ class EquipmentModelServiceTest {
     @Mock
     private BookingSettingRepository bookingSettingRepository;
 
+    @Mock
+    private RequestItemRepository requestItemRepository;
+
     private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     private EquipmentModelService service;
@@ -62,6 +69,7 @@ class EquipmentModelServiceTest {
                 equipmentCategoryRepository,
                 taskTypeRepository,
                 bookingSettingRepository,
+                requestItemRepository,
                 objectMapper
         );
     }
@@ -282,6 +290,49 @@ class EquipmentModelServiceTest {
         assertThatThrownBy(() -> service.updateEquipmentModel(777L, new UpdateEquipmentModelRequest(
                 "Name", null, null, 1L, null, null, null, null, null, false, null)))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void archiveAndUnarchiveShouldBeIdempotentAndBlockActiveRequests() {
+        EquipmentCategoryEntity cat = category(1L, "PROJECTOR", "Проекторы");
+        EquipmentModelEntity entity = new EquipmentModelEntity();
+        entity.setId(55L);
+        entity.setName("Projector");
+        entity.setCategory(cat);
+        entity.setCreatedAt(Instant.parse("2026-12-01T00:00:00Z"));
+
+        when(equipmentModelRepository.findWithDetailsById(999L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.archiveEquipmentModel(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.unarchiveEquipmentModel(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        when(equipmentModelRepository.findWithDetailsById(55L)).thenReturn(Optional.of(entity));
+        when(requestItemRepository.existsByModelIdAndRequestStatusIn(eq(55L), any()))
+                .thenReturn(true);
+        assertThatThrownBy(() -> service.archiveEquipmentModel(55L))
+                .isInstanceOf(ConflictException.class);
+
+        when(requestItemRepository.existsByModelIdAndRequestStatusIn(eq(55L), any()))
+                .thenReturn(false);
+        when(equipmentModelRepository.saveAndFlush(any(EquipmentModelEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        EquipmentModelDto archived = service.archiveEquipmentModel(55L);
+        assertThat(archived.isArchived()).isTrue();
+        assertThat(archived.archivedAt()).isNotNull();
+        Instant firstArchivedAt = archived.archivedAt();
+
+        EquipmentModelDto archivedAgain = service.archiveEquipmentModel(55L);
+        assertThat(archivedAgain.isArchived()).isTrue();
+        assertThat(archivedAgain.archivedAt()).isEqualTo(firstArchivedAt);
+
+        EquipmentModelDto unarchived = service.unarchiveEquipmentModel(55L);
+        assertThat(unarchived.isArchived()).isFalse();
+        assertThat(unarchived.archivedAt()).isNull();
+
+        EquipmentModelDto unarchivedAgain = service.unarchiveEquipmentModel(55L);
+        assertThat(unarchivedAgain.isArchived()).isFalse();
+        assertThat(unarchivedAgain.archivedAt()).isNull();
     }
 
     private static EquipmentCategoryEntity category(Long id, String code, String name) {

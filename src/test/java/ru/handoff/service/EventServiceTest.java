@@ -11,10 +11,15 @@ import ru.handoff.dto.EventDto;
 import ru.handoff.dto.EventRequest;
 import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.EventType;
+import ru.handoff.entity.RoleCode;
 import ru.handoff.exception.BadRequestException;
+import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.repository.EventRepository;
+import ru.handoff.repository.RequestRepository;
+import ru.handoff.security.ActiveRoleGrant;
+import ru.handoff.security.AuthenticatedUserPrincipal;
 
 import java.time.Instant;
 import java.util.List;
@@ -39,11 +44,14 @@ class EventServiceTest {
     @Mock
     private EventRepository eventRepository;
 
+    @Mock
+    private RequestRepository requestRepository;
+
     private EventService service;
 
     @BeforeEach
     void setUp() {
-        service = new EventService(eventRepository);
+        service = new EventService(eventRepository, requestRepository);
     }
 
     @Test
@@ -60,14 +68,20 @@ class EventServiceTest {
         when(eventRepository.findAll(any(Specification.class), eq(EXPECTED_SORT)))
                 .thenReturn(List.of(entity));
 
-        List<EventDto> result = service.getEvents("2026-12-10", "2026-12-10", EventType.EXTERNAL);
+        AuthenticatedUserPrincipal student = new AuthenticatedUserPrincipal(
+                1L, "s@handoff.local", "Student", false, true,
+                List.of(new ActiveRoleGrant(RoleCode.STUDENT, null, Instant.now().minusSeconds(60), null)));
+
+        List<EventDto> result = service.getEvents("2026-12-10", "2026-12-10", EventType.EXTERNAL, false, student);
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().title()).isEqualTo("Выставка");
         verify(eventRepository).findAll(any(Specification.class), eq(EXPECTED_SORT));
 
-        assertThatThrownBy(() -> service.getEvents("2026-12-12", "2026-12-10", null))
+        assertThatThrownBy(() -> service.getEvents("2026-12-12", "2026-12-10", null, false, student))
                 .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getEvents(null, null, null, false, null))
+                .isInstanceOf(UnauthorizedException.class);
     }
 
     @Test
@@ -171,5 +185,18 @@ class EventServiceTest {
                 999L,
                 new EventRequest("Title", EventType.INTERNAL, null, null, "2026-12-10", "2026-12-10")
         )).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.archiveEvent(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.unarchiveEvent(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.deleteEvent(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        EventEntity referenced = new EventEntity();
+        referenced.setId(7L);
+        when(eventRepository.findById(7L)).thenReturn(Optional.of(referenced));
+        when(requestRepository.existsByEventId(7L)).thenReturn(true);
+        assertThatThrownBy(() -> service.deleteEvent(7L))
+                .isInstanceOf(ConflictException.class);
     }
 }
