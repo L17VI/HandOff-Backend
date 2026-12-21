@@ -82,6 +82,7 @@ docker compose -f compose.prod.yaml config --quiet
 - `JWT_REFRESH_EXPIRATION_SECONDS` — время жизни refresh-токена в секундах (по умолчанию `604800`).
 - `PASSWORD_RESET_TOKEN_TTL_SECONDS` — время жизни одноразового токена сброса пароля (по умолчанию `1800`).
 - `PASSWORD_RESET_FRONTEND_BASE_URL` — базовый URL фронтенда для ссылок сброса пароля без завершающего `/` (в `dev` по умолчанию `http://localhost:5173`).
+- `PASSWORD_RESET_FRONTEND_PATH` — путь страницы сброса пароля на фронтенде (по умолчанию `/reset-password`; для hash-роутинга, например `/#/reset-password`).
 
 ### Безопасность и CORS
 - `CORS_ALLOWED_ORIGINS` — список разрешённых origin через запятую (в профиле по умолчанию пуст; в `dev` по умолчанию `http://localhost:5173`; wildcard `*` запрещён).
@@ -94,6 +95,7 @@ docker compose -f compose.prod.yaml config --quiet
 - `SCHEDULER_RETURN_REMINDERS_MS` — задержка проверки напоминаний о возврате в мс (по умолчанию `300000`).
 - `SCHEDULER_OVERDUE_MS` — задержка проверки просрочки в мс (по умолчанию `60000`).
 - `SCHEDULER_EXPIRATION_MS` — задержка проверки истечения заявок в мс (по умолчанию `60000`).
+- `SCHEDULER_TOKEN_CLEANUP_MS` — задержка очистки протухших auth-токенов старше 7 дней в мс (по умолчанию `3600000`).
 
 ### Почтовые уведомления (SMTP / Mailpit)
 - `MAIL_ENABLED` — включение отправки писем (по умолчанию `false`).

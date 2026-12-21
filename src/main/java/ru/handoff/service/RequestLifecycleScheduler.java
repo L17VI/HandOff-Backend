@@ -31,4 +31,9 @@ public class RequestLifecycleScheduler {
     public void runExpirationChecks() {
         maintenanceService.processExpiredRequests();
     }
+
+    @Scheduled(fixedDelayString = "${app.scheduling.token-cleanup-fixed-delay-ms:3600000}")
+    public void runAuthTokenCleanup() {
+        maintenanceService.purgeExpiredAuthTokens();
+    }
 }

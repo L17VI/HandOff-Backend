@@ -7,6 +7,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 import ru.handoff.entity.RequestEntity;
 import ru.handoff.entity.RequestStatus;
+import ru.handoff.repository.PasswordResetTokenRepository;
+import ru.handoff.repository.RefreshTokenRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.RequestRepository;
 
@@ -28,9 +30,12 @@ public class RequestLifecycleMaintenanceService {
     static final int BATCH_SIZE = 200;
     private static final Duration REMINDER_HORIZON_24H = Duration.ofHours(24);
     private static final Duration REMINDER_HORIZON_2H = Duration.ofHours(2);
+    private static final Duration EXPIRED_TOKEN_RETENTION = Duration.ofDays(7);
 
     private final RequestRepository requestRepository;
     private final RequestItemUnitRepository requestItemUnitRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final NotificationDispatchService notificationDispatchService;
     private final RequestStatusHistoryService requestStatusHistoryService;
     private final TransactionOperations transactionOperations;
@@ -40,6 +45,8 @@ public class RequestLifecycleMaintenanceService {
     public RequestLifecycleMaintenanceService(
             RequestRepository requestRepository,
             RequestItemUnitRepository requestItemUnitRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            PasswordResetTokenRepository passwordResetTokenRepository,
             NotificationDispatchService notificationDispatchService,
             RequestStatusHistoryService requestStatusHistoryService,
             TransactionOperations transactionOperations
@@ -47,6 +54,8 @@ public class RequestLifecycleMaintenanceService {
         this(
                 requestRepository,
                 requestItemUnitRepository,
+                refreshTokenRepository,
+                passwordResetTokenRepository,
                 notificationDispatchService,
                 requestStatusHistoryService,
                 transactionOperations,
@@ -57,6 +66,8 @@ public class RequestLifecycleMaintenanceService {
     RequestLifecycleMaintenanceService(
             RequestRepository requestRepository,
             RequestItemUnitRepository requestItemUnitRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            PasswordResetTokenRepository passwordResetTokenRepository,
             NotificationDispatchService notificationDispatchService,
             RequestStatusHistoryService requestStatusHistoryService,
             TransactionOperations transactionOperations,
@@ -65,6 +76,10 @@ public class RequestLifecycleMaintenanceService {
         this.requestRepository = Objects.requireNonNull(requestRepository, "requestRepository must not be null");
         this.requestItemUnitRepository = Objects.requireNonNull(
                 requestItemUnitRepository, "requestItemUnitRepository must not be null");
+        this.refreshTokenRepository = Objects.requireNonNull(
+                refreshTokenRepository, "refreshTokenRepository must not be null");
+        this.passwordResetTokenRepository = Objects.requireNonNull(
+                passwordResetTokenRepository, "passwordResetTokenRepository must not be null");
         this.notificationDispatchService = Objects.requireNonNull(
                 notificationDispatchService, "notificationDispatchService must not be null");
         this.requestStatusHistoryService = Objects.requireNonNull(
@@ -247,5 +262,24 @@ public class RequestLifecycleMaintenanceService {
         }
 
         return expiredCount;
+    }
+
+    /**
+     * Deletes refresh and password reset tokens that expired more than 7 days ago.
+     *
+     * @return total number of deleted token rows
+     */
+    public int purgeExpiredAuthTokens() {
+        Instant cutoff = clock.instant().minus(EXPIRED_TOKEN_RETENTION);
+        Integer deleted = transactionOperations.execute(status -> {
+            int deletedRefresh = refreshTokenRepository.deleteExpiredBefore(cutoff);
+            int deletedReset = passwordResetTokenRepository.deleteExpiredBefore(cutoff);
+            return deletedRefresh + deletedReset;
+        });
+        int totalDeleted = deleted != null ? deleted : 0;
+        if (totalDeleted > 0) {
+            log.info("Purged expired auth tokens: deletedCount={}", totalDeleted);
+        }
+        return totalDeleted;
     }
 }

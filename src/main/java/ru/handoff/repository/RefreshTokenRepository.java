@@ -27,4 +27,8 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
             WHERE rt.user.id = :userId AND rt.revokedAt IS NULL
             """)
     int revokeAllActiveByUserId(@Param("userId") Long userId, @Param("revokedAt") Instant revokedAt);
+
+    @Modifying(flushAutomatically = true)
+    @Query("DELETE FROM RefreshTokenEntity rt WHERE rt.expiresAt < :cutoff")
+    int deleteExpiredBefore(@Param("cutoff") Instant cutoff);
 }

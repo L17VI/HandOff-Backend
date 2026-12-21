@@ -318,6 +318,73 @@ class RequestHandoverIntegrationTest {
     }
 
     @Test
+    void studentReturnWithIssuesResolvedByAdminShouldBeVerifiedAndNotInVerificationQueue() throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+        UserEntity admin = persistUser(true, true);
+        assignRole(admin, RoleCode.ADMIN, null, now.minus(1, ChronoUnit.DAYS), null);
+        UserEntity student = persistUser(false, true);
+        assignRole(student, RoleCode.STUDENT, null, now.minus(1, ChronoUnit.DAYS), null);
+
+        EquipmentCategoryEntity category = categoryRepository.findAllByOrderByIdAsc().getFirst();
+        EquipmentModelEntity model = persistModel("HandoverDisputeVerify " + UUID.randomUUID(), category);
+        StorageLocationEntity location = persistLocation(StorageLocationType.AUDITORIUM, "Коробка-H5");
+        EquipmentUnitEntity unit = persistUnit(
+                model, "INV-H5-" + UUID.randomUUID(), OwnerInfo.UNIVERSITY, ConditionStatus.WORKING, location);
+
+        RequestEntity issuedReq = persistRequestWithStatus(
+                student, null, now.minus(2, ChronoUnit.HOURS), now.plus(3, ChronoUnit.HOURS), unit, RequestStatus.ISSUED);
+        issuedReq.setActualIssuedAt(now.minus(1, ChronoUnit.HOURS));
+        issuedReq.setIssuedByUserId(student.getId());
+        requestRepository.saveAndFlush(issuedReq);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        String studentToken = jwtService.generateAccessToken(student.getId(), student.getEmail());
+        String adminToken = jwtService.generateAccessToken(admin.getId(), admin.getEmail());
+
+        String returnBody = objectMapper.writeValueAsString(Map.of(
+                "hasIssues", true,
+                "issues", List.of(Map.of(
+                        "unitId", unit.getId(),
+                        "issueType", "DAMAGE",
+                        "description", "Повреждена крышка",
+                        "photoUrls", List.of()
+                ))
+        ));
+
+        MvcResult returnResult = mockMvc.perform(post("/api/v1/requests/{id}/return", issuedReq.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(returnBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DISPUTE"))
+                .andExpect(jsonPath("$.receivedByUserId").value(nullValue()))
+                .andExpect(jsonPath("$.isReturnVerified").value(false))
+                .andExpect(jsonPath("$.returnIssues", hasSize(1)))
+                .andReturn();
+
+        JsonNode returnJson = objectMapper.readTree(returnResult.getResponse().getContentAsString());
+        long issueId = returnJson.get("returnIssues").get(0).get("id").asLong();
+
+        mockMvc.perform(patch("/api/v1/requests/{id}/issues/{issueId}", issuedReq.getId(), issueId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isResolved\":true,\"resolutionNotes\":\"Отремонтировано\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.receivedByUserId").value(admin.getId()))
+                .andExpect(jsonPath("$.isReturnVerified").value(true));
+
+        mockMvc.perform(get("/api/v1/requests")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .param("needsReturnVerification", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", not(hasItem(issuedReq.getId().intValue()))));
+    }
+
+    @Test
     void securityMatrixIdorAndUnsafePhotoUrlValidationShouldBeEnforced() throws Exception {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 

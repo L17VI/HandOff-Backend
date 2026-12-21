@@ -27,4 +27,8 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
             WHERE prt.user.id = :userId AND prt.usedAt IS NULL
             """)
     int markAllUnusedAsUsedByUserId(@Param("userId") Long userId, @Param("usedAt") Instant usedAt);
+
+    @Modifying(flushAutomatically = true)
+    @Query("DELETE FROM PasswordResetTokenEntity prt WHERE prt.expiresAt < :cutoff")
+    int deleteExpiredBefore(@Param("cutoff") Instant cutoff);
 }
