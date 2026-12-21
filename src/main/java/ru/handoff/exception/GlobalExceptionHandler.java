@@ -6,6 +6,7 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -203,7 +204,7 @@ public class GlobalExceptionHandler {
             Map<String, String> validationErrors
     ) {
         ApiErrorResponse body = ApiErrorResponse.of(status, message, request.getRequestURI(), validationErrors);
-        return ResponseEntity.status(status).body(body);
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     private static void mergeError(Map<String, String> errors, String key, String message) {

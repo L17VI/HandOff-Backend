@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.handoff.dto.NotificationDto;
 import ru.handoff.entity.NotificationEntity;
 import ru.handoff.entity.NotificationType;
 import ru.handoff.entity.RequestEntity;
@@ -34,15 +35,23 @@ public class NotificationDispatchService {
     private final UserRoleRepository userRoleRepository;
     private final NotificationRepository notificationRepository;
     private final EmailNotificationService emailNotificationService;
+    private final NotificationSseService notificationSseService;
     private final Clock clock;
 
     @Autowired
     public NotificationDispatchService(
             UserRoleRepository userRoleRepository,
             NotificationRepository notificationRepository,
-            EmailNotificationService emailNotificationService
+            EmailNotificationService emailNotificationService,
+            NotificationSseService notificationSseService
     ) {
-        this(userRoleRepository, notificationRepository, emailNotificationService, Clock.systemUTC());
+        this(
+                userRoleRepository,
+                notificationRepository,
+                emailNotificationService,
+                notificationSseService,
+                Clock.systemUTC()
+        );
     }
 
     NotificationDispatchService(
@@ -50,7 +59,7 @@ public class NotificationDispatchService {
             NotificationRepository notificationRepository,
             Clock clock
     ) {
-        this(userRoleRepository, notificationRepository, null, clock);
+        this(userRoleRepository, notificationRepository, null, null, clock);
     }
 
     NotificationDispatchService(
@@ -59,10 +68,21 @@ public class NotificationDispatchService {
             EmailNotificationService emailNotificationService,
             Clock clock
     ) {
+        this(userRoleRepository, notificationRepository, emailNotificationService, null, clock);
+    }
+
+    NotificationDispatchService(
+            UserRoleRepository userRoleRepository,
+            NotificationRepository notificationRepository,
+            EmailNotificationService emailNotificationService,
+            NotificationSseService notificationSseService,
+            Clock clock
+    ) {
         this.userRoleRepository = Objects.requireNonNull(userRoleRepository, "userRoleRepository must not be null");
         this.notificationRepository = Objects.requireNonNull(
                 notificationRepository, "notificationRepository must not be null");
         this.emailNotificationService = emailNotificationService;
+        this.notificationSseService = notificationSseService;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -106,7 +126,8 @@ public class NotificationDispatchService {
                     now
             ));
         }
-        notificationRepository.saveAll(notifications);
+        List<NotificationEntity> saved = notificationRepository.saveAll(notifications);
+        List<NotificationEntity> toPublish = (saved != null && !saved.isEmpty()) ? saved : notifications;
         Long requestId = request.getId();
         for (UserEntity recipient : uniqueRecipients.values()) {
             scheduleEmailAfterCommit(
@@ -118,6 +139,7 @@ public class NotificationDispatchService {
                     requestId
             );
         }
+        scheduleSseBatchAfterCommit(toPublish);
     }
 
     /**
@@ -198,7 +220,8 @@ public class NotificationDispatchService {
                 message,
                 clock.instant()
         );
-        notificationRepository.save(notification);
+        NotificationEntity saved = notificationRepository.save(notification);
+        NotificationEntity toPublish = saved != null ? saved : notification;
         scheduleEmailAfterCommit(
                 requester.getId(),
                 requester.getEmail(),
@@ -207,6 +230,7 @@ public class NotificationDispatchService {
                 type,
                 request.getId()
         );
+        scheduleSseAfterCommit(requester.getId(), toDto(toPublish));
     }
 
     /**
@@ -251,7 +275,8 @@ public class NotificationDispatchService {
                 message,
                 clock.instant()
         );
-        notificationRepository.save(notification);
+        NotificationEntity saved = notificationRepository.save(notification);
+        NotificationEntity toPublish = saved != null ? saved : notification;
         scheduleEmailAfterCommit(
                 requester.getId(),
                 requester.getEmail(),
@@ -260,6 +285,7 @@ public class NotificationDispatchService {
                 NotificationType.RETURN_REMINDER,
                 request.getId()
         );
+        scheduleSseAfterCommit(requester.getId(), toDto(toPublish));
         return true;
     }
 
@@ -308,7 +334,8 @@ public class NotificationDispatchService {
                     now
             ));
         }
-        notificationRepository.saveAll(notifications);
+        List<NotificationEntity> saved = notificationRepository.saveAll(notifications);
+        List<NotificationEntity> toPublish = (saved != null && !saved.isEmpty()) ? saved : notifications;
         Long requestId = request.getId();
         for (UserEntity recipient : uniqueRecipients.values()) {
             scheduleEmailAfterCommit(
@@ -320,6 +347,7 @@ public class NotificationDispatchService {
                     requestId
             );
         }
+        scheduleSseBatchAfterCommit(toPublish);
         return notifications.size();
     }
 
@@ -347,6 +375,48 @@ public class NotificationDispatchService {
         }
         emailNotificationService.sendNotificationEmail(
                 recipientUserId, recipientEmail, subject, body, type, requestId);
+    }
+
+    private void scheduleSseBatchAfterCommit(List<NotificationEntity> notifications) {
+        if (notificationSseService == null || notifications == null || notifications.isEmpty()) {
+            return;
+        }
+        for (NotificationEntity entity : notifications) {
+            if (entity != null && entity.getUser() != null && entity.getUser().getId() != null) {
+                scheduleSseAfterCommit(entity.getUser().getId(), toDto(entity));
+            }
+        }
+    }
+
+    private void scheduleSseAfterCommit(Long recipientUserId, NotificationDto dto) {
+        if (notificationSseService == null || recipientUserId == null || dto == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notificationSseService.publishNotification(recipientUserId, dto);
+                }
+            });
+            return;
+        }
+        notificationSseService.publishNotification(recipientUserId, dto);
+    }
+
+    private static NotificationDto toDto(NotificationEntity notification) {
+        Long requestId = notification.getRequest() != null ? notification.getRequest().getId() : null;
+        return new NotificationDto(
+                notification.getId(),
+                requestId,
+                notification.getNotificationType(),
+                notification.getTitle(),
+                notification.getMessage(),
+                notification.isRead(),
+                notification.getReadAt(),
+                notification.getCreatedAt()
+        );
     }
 
     protected NotificationEntity buildNotification(
