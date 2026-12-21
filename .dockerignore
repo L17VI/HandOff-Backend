@@ -1,0 +1,13 @@
+.git
+.gitignore
+.gradle
+build
+data
+.env
+.env.*
+.idea
+*.iml
+*.log
+docs
+README.md
+compose*.yaml
