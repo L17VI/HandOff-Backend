@@ -111,6 +111,10 @@ public class RecommendationService {
         boolean mandatoryHint = Boolean.TRUE.equals(request.isMandatoryHint());
 
         EquipmentModelEntity recommendedModel = findModelOrThrow(recommendedModelId);
+        if (recommendedModel.isArchived()) {
+            throw new ConflictException(
+                    "Cannot create recommendation for archived equipment model with id " + recommendedModelId);
+        }
 
         EquipmentRecommendationEntity entity = new EquipmentRecommendationEntity();
         entity.setRecommendedModel(recommendedModel);
@@ -131,6 +135,10 @@ public class RecommendationService {
             entity.setSourceCategory(sourceCategory);
         } else {
             EquipmentModelEntity sourceModel = findModelOrThrow(sourceModelId);
+            if (sourceModel.isArchived()) {
+                throw new ConflictException(
+                        "Cannot create recommendation from archived equipment model with id " + sourceModelId);
+            }
             if (recommendationRepository.existsBySourceModelIdAndRecommendedModelId(
                     sourceModelId, recommendedModelId)) {
                 throw new ConflictException(

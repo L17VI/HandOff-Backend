@@ -71,6 +71,12 @@ public class EquipmentModelEntity {
     @Column(name = "min_advance_hours_override")
     private Integer minAdvanceHoursOverride;
 
+    @Column(name = "is_archived", nullable = false)
+    private boolean isArchived = false;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -109,6 +115,7 @@ public class EquipmentModelEntity {
                 + ", name=" + name
                 + ", brand=" + brand
                 + ", model=" + model
-                + ", isBookingBlocked=" + isBookingBlocked + ")";
+                + ", isBookingBlocked=" + isBookingBlocked
+                + ", isArchived=" + isArchived + ")";
     }
 }

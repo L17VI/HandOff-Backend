@@ -83,15 +83,16 @@ public class EquipmentUnitAvailabilityService {
             ConditionStatus conditionStatus,
             OwnerInfo ownerInfo,
             Long storageLocationId,
-            TimeRange availabilityWindow
+            TimeRange availabilityWindow,
+            boolean includeArchived
     ) {
         if (availabilityWindow == null) {
             return EquipmentUnitSpecifications.withFilters(
-                    modelId, conditionStatus, ownerInfo, storageLocationId, false, Set.of());
+                    modelId, conditionStatus, ownerInfo, storageLocationId, false, Set.of(), includeArchived);
         }
         Set<Long> occupiedUnitIds = findOccupiedUnitIds(availabilityWindow.start(), availabilityWindow.end());
         return EquipmentUnitSpecifications.withFilters(
-                modelId, conditionStatus, ownerInfo, storageLocationId, true, occupiedUnitIds);
+                modelId, conditionStatus, ownerInfo, storageLocationId, true, occupiedUnitIds, includeArchived);
     }
 
     /**

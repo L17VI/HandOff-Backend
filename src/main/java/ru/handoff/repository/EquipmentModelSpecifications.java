@@ -25,7 +25,8 @@ public final class EquipmentModelSpecifications {
             Long categoryId,
             Long taskTypeId,
             String search,
-            boolean includeBlocked
+            boolean includeBlocked,
+            boolean includeArchived
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -57,18 +58,29 @@ public final class EquipmentModelSpecifications {
                 ));
             }
 
-            if (!includeBlocked) {
-                predicates.add(cb.isFalse(root.get("isBookingBlocked")));
+            if (!includeArchived) {
+                predicates.add(cb.isFalse(root.get("isArchived")));
+            }
 
+            if (!includeBlocked) {
                 Subquery<Long> workingUnitSubquery = query.subquery(Long.class);
                 Root<EquipmentUnitEntity> unit = workingUnitSubquery.from(EquipmentUnitEntity.class);
                 workingUnitSubquery.select(cb.literal(1L));
                 workingUnitSubquery.where(
                         cb.equal(unit.get("model"), root),
                         cb.equal(unit.get("conditionStatus"), ConditionStatus.WORKING),
-                        cb.isFalse(unit.get("isBookingBlocked"))
+                        cb.isFalse(unit.get("isBookingBlocked")),
+                        cb.isFalse(unit.get("isArchived"))
                 );
-                predicates.add(cb.exists(workingUnitSubquery));
+                Predicate unblockedWithWorkingUnits = cb.and(
+                        cb.isFalse(root.get("isBookingBlocked")),
+                        cb.exists(workingUnitSubquery)
+                );
+                if (includeArchived) {
+                    predicates.add(cb.or(cb.isTrue(root.get("isArchived")), unblockedWithWorkingUnits));
+                } else {
+                    predicates.add(unblockedWithWorkingUnits);
+                }
             }
 
             return cb.and(predicates.toArray(Predicate[]::new));

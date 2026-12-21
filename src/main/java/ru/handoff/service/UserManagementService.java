@@ -12,6 +12,7 @@ import ru.handoff.dto.CreateUserRequest;
 import ru.handoff.dto.UpdateUserRequest;
 import ru.handoff.dto.UserManagementDto;
 import ru.handoff.dto.UserRoleAssignmentDto;
+import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.RoleCode;
 import ru.handoff.entity.RoleEntity;
 import ru.handoff.entity.UserEntity;
@@ -260,8 +261,11 @@ public class UserManagementService {
             if (!validUntil.isAfter(validFrom)) {
                 throw new BadRequestException("validUntil must be after validFrom");
             }
-            if (!eventRepository.existsById(eventId)) {
-                throw new ResourceNotFoundException("Event with id " + eventId + " was not found");
+            EventEntity event = eventRepository.findById(eventId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Event with id " + eventId + " was not found"));
+            if (event.isArchived()) {
+                throw new ConflictException(
+                        "Cannot assign EVENT_CURATOR role to archived event with id " + eventId);
             }
             return;
         }

@@ -67,6 +67,12 @@ public class EquipmentUnitEntity {
     @Column(name = "block_reason", columnDefinition = "text")
     private String blockReason;
 
+    @Column(name = "is_archived", nullable = false)
+    private boolean isArchived = false;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -94,6 +100,7 @@ public class EquipmentUnitEntity {
                 + ", inventoryNumber=" + inventoryNumber
                 + ", ownerInfo=" + ownerInfo
                 + ", conditionStatus=" + conditionStatus
-                + ", isBookingBlocked=" + isBookingBlocked + ")";
+                + ", isBookingBlocked=" + isBookingBlocked
+                + ", isArchived=" + isArchived + ")";
     }
 }

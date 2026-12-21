@@ -12,6 +12,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.Instant;
+
 /**
  * Equipment storage address entity mapped to {@code storage_locations}.
  */
@@ -45,6 +47,12 @@ public class StorageLocationEntity {
     @Column(name = "notes", columnDefinition = "text")
     private String notes;
 
+    @Column(name = "is_archived", nullable = false)
+    private boolean isArchived = false;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
     @Override
     public final boolean equals(Object o) {
         return JpaEntitySupport.equalsById(
@@ -63,6 +71,7 @@ public class StorageLocationEntity {
                 + ", building=" + building
                 + ", room=" + room
                 + ", sector=" + sector
-                + ", boxNumber=" + boxNumber + ")";
+                + ", boxNumber=" + boxNumber
+                + ", isArchived=" + isArchived + ")";
     }
 }

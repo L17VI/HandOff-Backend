@@ -51,6 +51,12 @@ public class EventEntity {
     @Column(name = "created_by_user_id", nullable = false, updatable = false)
     private Long createdByUserId;
 
+    @Column(name = "is_archived", nullable = false)
+    private boolean isArchived = false;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -79,6 +85,7 @@ public class EventEntity {
                 + ", venue=" + venue
                 + ", startDate=" + startDate
                 + ", endDate=" + endDate
-                + ", createdByUserId=" + createdByUserId + ")";
+                + ", createdByUserId=" + createdByUserId
+                + ", isArchived=" + isArchived + ")";
     }
 }

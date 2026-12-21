@@ -72,6 +72,7 @@ public class RequestDetailAssembler {
     static boolean isEligibleBookableUnit(EquipmentUnitEntity unit) {
         return unit.getConditionStatus() == ConditionStatus.WORKING
                 && !unit.isBookingBlocked()
+                && !unit.isArchived()
                 && unit.getOwnerInfo() != OwnerInfo.EXTERNAL
                 && unit.getStorageLocation().getLocationType() != StorageLocationType.EXTERNAL_VENUE;
     }

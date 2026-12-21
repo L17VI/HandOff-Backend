@@ -33,6 +33,8 @@ public interface RequestRepository
 
     boolean existsByTaskTypeId(Long taskTypeId);
 
+    boolean existsByEventId(Long eventId);
+
     /**
      * Reads current persisted {@link RequestStatus} directly from DB (bypassing entity L1 state)
      * after acquiring pessimistic locks.

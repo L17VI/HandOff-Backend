@@ -44,9 +44,10 @@ public class StorageLocationController {
     public List<StorageLocationDto> getStorageLocations(
             @RequestParam(required = false) StorageLocationType locationType,
             @RequestParam(required = false) String building,
-            @RequestParam(required = false) String room
+            @RequestParam(required = false) String room,
+            @RequestParam(defaultValue = "false") boolean includeArchived
     ) {
-        return storageLocationService.getStorageLocations(locationType, building, room);
+        return storageLocationService.getStorageLocations(locationType, building, room, includeArchived);
     }
 
     @PostMapping
@@ -71,5 +72,25 @@ public class StorageLocationController {
             @Valid @RequestBody StorageLocationRequest request
     ) {
         return storageLocationService.updateStorageLocation(id, request);
+    }
+
+    @PostMapping("/{id}/archive")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Архивировать место хранения",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public StorageLocationDto archiveStorageLocation(@PathVariable Long id) {
+        return storageLocationService.archiveStorageLocation(id);
+    }
+
+    @PostMapping("/{id}/unarchive")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Разархивировать место хранения",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public StorageLocationDto unarchiveStorageLocation(@PathVariable Long id) {
+        return storageLocationService.unarchiveStorageLocation(id);
     }
 }

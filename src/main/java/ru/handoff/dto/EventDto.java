@@ -1,6 +1,7 @@
 package ru.handoff.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.EventType;
 
@@ -20,7 +21,11 @@ public record EventDto(
         Instant startDate,
         @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
         Instant endDate,
-        Long createdByUserId
+        Long createdByUserId,
+        @JsonProperty("isArchived")
+        boolean isArchived,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
+        Instant archivedAt
 ) {
 
     public static EventDto from(EventEntity entity) {
@@ -33,7 +38,9 @@ public record EventDto(
                 entity.getDescription(),
                 entity.getStartDate(),
                 entity.getEndDate(),
-                entity.getCreatedByUserId()
+                entity.getCreatedByUserId(),
+                entity.isArchived(),
+                entity.getArchivedAt()
         );
     }
 }

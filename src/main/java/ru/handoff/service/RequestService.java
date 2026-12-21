@@ -19,6 +19,7 @@ import ru.handoff.entity.TaskTypeEntity;
 import ru.handoff.entity.UsageLocationType;
 import ru.handoff.entity.UserEntity;
 import ru.handoff.exception.BadRequestException;
+import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ForbiddenException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.exception.UnauthorizedException;
@@ -315,8 +316,12 @@ public class RequestService {
         if (eventId == null) {
             return null;
         }
-        return eventRepository.findById(eventId)
+        EventEntity event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Event with id " + eventId + " was not found"));
+        if (event.isArchived()) {
+            throw new ConflictException("Event with id " + eventId + " is archived and cannot be used for new requests");
+        }
+        return event;
     }
 
     private TaskTypeEntity resolveOptionalTaskType(Long taskTypeId) {
@@ -368,6 +373,11 @@ public class RequestService {
 
         for (NormalizedItem item : input.items()) {
             EquipmentModelEntity model = modelsById.get(item.modelId());
+
+            if (model.isArchived()) {
+                throw new ConflictException(
+                        "Equipment model '" + model.getName() + "' is archived and cannot be requested");
+            }
 
             // Step 3: model not blocked & has enough working, unblocked, non-external units.
             if (model.isBookingBlocked()) {

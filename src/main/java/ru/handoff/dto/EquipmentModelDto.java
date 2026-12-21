@@ -29,7 +29,11 @@ public record EquipmentModelDto(
         int effectiveMinAdvanceHours,
         List<TaskTypeSummaryDto> allowedTaskTypes,
         @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
-        Instant createdAt
+        Instant createdAt,
+        @JsonProperty("isArchived")
+        boolean isArchived,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
+        Instant archivedAt
 ) {
 
     public EquipmentModelDto {
@@ -60,7 +64,9 @@ public record EquipmentModelDto(
                 effectiveMaxBookingDays,
                 effectiveMinAdvanceHours,
                 taskTypes,
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.isArchived(),
+                entity.getArchivedAt()
         );
     }
 }

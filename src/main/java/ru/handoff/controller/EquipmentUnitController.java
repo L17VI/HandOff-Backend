@@ -49,10 +49,11 @@ public class EquipmentUnitController {
             @RequestParam(required = false) OwnerInfo ownerInfo,
             @RequestParam(required = false) Long storageLocationId,
             @RequestParam(required = false) String freeFrom,
-            @RequestParam(required = false) String freeTo
+            @RequestParam(required = false) String freeTo,
+            @RequestParam(defaultValue = "false") boolean includeArchived
     ) {
         return equipmentUnitService.getEquipmentUnits(
-                modelId, conditionStatus, ownerInfo, storageLocationId, freeFrom, freeTo);
+                modelId, conditionStatus, ownerInfo, storageLocationId, freeFrom, freeTo, includeArchived);
     }
 
     @PostMapping
@@ -77,5 +78,25 @@ public class EquipmentUnitController {
             @Valid @RequestBody UpdateEquipmentUnitRequest request
     ) {
         return equipmentUnitService.updateEquipmentUnit(id, request);
+    }
+
+    @PostMapping("/{id}/archive")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Архивировать физический экземпляр оборудования",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EquipmentUnitDto archiveEquipmentUnit(@PathVariable Long id) {
+        return equipmentUnitService.archiveEquipmentUnit(id);
+    }
+
+    @PostMapping("/{id}/unarchive")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Разархивировать физический экземпляр оборудования",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EquipmentUnitDto unarchiveEquipmentUnit(@PathVariable Long id) {
+        return equipmentUnitService.unarchiveEquipmentUnit(id);
     }
 }

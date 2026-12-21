@@ -346,8 +346,14 @@ public class RequestReviewService {
                     throw new BadRequestException(
                             "Equipment unit " + unitId + " does not belong to model " + item.getModel().getId());
                 }
+                if (model != null && model.isArchived()) {
+                    throw new ConflictException("Equipment model '" + model.getName() + "' is archived");
+                }
                 if (model != null && model.isBookingBlocked()) {
                     throw new ConflictException("Equipment model '" + model.getName() + "' is blocked for booking");
+                }
+                if (unit.isArchived()) {
+                    throw new ConflictException("Equipment unit " + unitId + " is archived");
                 }
                 if (!RequestDetailAssembler.isEligibleBookableUnit(unit)) {
                     throw new ConflictException(
@@ -372,6 +378,9 @@ public class RequestReviewService {
     ) {
         for (RequestItemEntity item : items) {
             EquipmentModelEntity model = lockedModelsById.get(item.getModel().getId());
+            if (model != null && model.isArchived()) {
+                throw new ConflictException("Equipment model '" + model.getName() + "' is archived");
+            }
             if (model != null && model.isBookingBlocked()) {
                 throw new ConflictException("Equipment model '" + model.getName() + "' is blocked for booking");
             }

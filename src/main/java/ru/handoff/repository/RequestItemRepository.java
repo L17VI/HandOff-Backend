@@ -57,4 +57,16 @@ public interface RequestItemRepository extends JpaRepository<RequestItemEntity, 
             @Param("rangeEnd") Instant rangeEnd,
             @Param("excludeRequestId") Long excludeRequestId
     );
+
+    @Query("""
+            SELECT CASE WHEN COUNT(ri) > 0 THEN true ELSE false END
+            FROM RequestItemEntity ri
+            JOIN ri.request r
+            WHERE ri.model.id = :modelId
+              AND r.status IN :statuses
+            """)
+    boolean existsByModelIdAndRequestStatusIn(
+            @Param("modelId") Long modelId,
+            @Param("statuses") Collection<RequestStatus> statuses
+    );
 }
