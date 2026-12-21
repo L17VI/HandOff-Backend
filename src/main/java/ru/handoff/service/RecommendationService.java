@@ -9,6 +9,7 @@ import ru.handoff.dto.EquipmentRecommendationDto;
 import ru.handoff.entity.EquipmentCategoryEntity;
 import ru.handoff.entity.EquipmentModelEntity;
 import ru.handoff.entity.EquipmentRecommendationEntity;
+import ru.handoff.entity.RecommendationSourceType;
 import ru.handoff.exception.BadRequestException;
 import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
@@ -16,10 +17,11 @@ import ru.handoff.repository.EquipmentCategoryRepository;
 import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentRecommendationRepository;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
- * Administrative service managing equipment recommendations ("also borrowed with this").
+ * Service managing equipment recommendations ("also borrowed with this").
  */
 @Service
 @RequiredArgsConstructor
@@ -30,6 +32,49 @@ public class RecommendationService {
     private final EquipmentRecommendationRepository recommendationRepository;
     private final EquipmentCategoryRepository equipmentCategoryRepository;
     private final EquipmentModelRepository equipmentModelRepository;
+
+    @Transactional(readOnly = true)
+    public List<EquipmentRecommendationDto> getRecommendations(
+            RecommendationSourceType sourceType,
+            Long sourceCategoryId,
+            Long sourceModelId,
+            Long recommendedModelId
+    ) {
+        if (sourceCategoryId != null && sourceCategoryId <= 0) {
+            throw new BadRequestException("sourceCategoryId must be a positive number");
+        }
+        if (sourceModelId != null && sourceModelId <= 0) {
+            throw new BadRequestException("sourceModelId must be a positive number");
+        }
+        if (recommendedModelId != null && recommendedModelId <= 0) {
+            throw new BadRequestException("recommendedModelId must be a positive number");
+        }
+        if (sourceCategoryId != null && sourceModelId != null) {
+            throw new BadRequestException(
+                    "sourceCategoryId and sourceModelId cannot be specified together");
+        }
+        if (sourceType == RecommendationSourceType.CATEGORY && sourceModelId != null) {
+            throw new BadRequestException(
+                    "sourceModelId cannot be specified when sourceType is CATEGORY");
+        }
+        if (sourceType == RecommendationSourceType.MODEL && sourceCategoryId != null) {
+            throw new BadRequestException(
+                    "sourceCategoryId cannot be specified when sourceType is MODEL");
+        }
+
+        boolean onlyCategory = sourceType == RecommendationSourceType.CATEGORY;
+        boolean onlyModel = sourceType == RecommendationSourceType.MODEL;
+
+        return recommendationRepository.findAllFilteredWithDetails(
+                        onlyCategory,
+                        onlyModel,
+                        sourceCategoryId,
+                        sourceModelId,
+                        recommendedModelId
+                ).stream()
+                .map(EquipmentRecommendationDto::from)
+                .toList();
+    }
 
     @Transactional
     public EquipmentRecommendationDto createRecommendation(CreateRecommendationRequest request) {

@@ -29,6 +29,10 @@ public interface EquipmentModelRepository
     @EntityGraph(attributePaths = {"category", "allowedTaskTypes"})
     Optional<EquipmentModelEntity> findWithDetailsById(Long id);
 
+    boolean existsByCategoryId(Long categoryId);
+
+    boolean existsByAllowedTaskTypesId(Long taskTypeId);
+
     /**
      * Acquires row-level {@code FOR UPDATE} locks on requested models in deterministic ascending ID order
      * to prevent concurrent double-booking and deadlocks during request creation.

@@ -11,4 +11,12 @@ import java.util.List;
 public interface TaskTypeRepository extends JpaRepository<TaskTypeEntity, Long> {
 
     List<TaskTypeEntity> findAllByOrderByIdAsc();
+
+    boolean existsByCodeIgnoreCase(String code);
+
+    boolean existsByNameIgnoreCase(String name);
+
+    boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
+
+    boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
 }

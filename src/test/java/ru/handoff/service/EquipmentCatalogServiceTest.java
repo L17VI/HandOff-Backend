@@ -191,6 +191,8 @@ class EquipmentCatalogServiceTest {
         assertThat(projDto.availabilityNote()).isNull();
         assertThat(projDto.effectiveMaxBookingDays()).isEqualTo(21);
         assertThat(projDto.effectiveMinAdvanceHours()).isEqualTo(24);
+        assertThat(projDto.maxBookingDaysOverride()).isNull();
+        assertThat(projDto.minAdvanceHoursOverride()).isEqualTo(24);
         assertThat(projDto.allowedTaskTypes()).extracting(t -> t.id()).containsExactly(1L, 2L);
         assertThat(projDto.totalWorkingUnits()).isEqualTo(3);
         assertThat(projDto.availableUnitsCount()).isEqualTo(2);
@@ -241,6 +243,8 @@ class EquipmentCatalogServiceTest {
         EquipmentModelDetailDto dto = service.getModelDetails(77L, null, null);
         assertThat(dto.isBookingBlocked()).isTrue();
         assertThat(dto.blockReason()).isEqualTo("На ремонте");
+        assertThat(dto.maxBookingDaysOverride()).isEqualTo(5);
+        assertThat(dto.minAdvanceHoursOverride()).isEqualTo(12);
         assertThat(dto.bookable()).isFalse();
         assertThat(dto.availabilityNote()).isNull();
         assertThat(dto.totalWorkingUnits()).isEqualTo(1);

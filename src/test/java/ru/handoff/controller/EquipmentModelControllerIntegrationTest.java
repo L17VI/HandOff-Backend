@@ -1135,6 +1135,131 @@ class EquipmentModelControllerIntegrationTest {
         );
     }
 
+    @Test
+    void modelDetailAndListShouldExposeNullableOverridesAlongsideEffectiveSettings() throws Exception {
+        UserEntity admin = persistUserWithRole(RoleCode.ADMIN, null);
+        UserEntity student = persistUserWithRole(RoleCode.STUDENT, null);
+        String adminToken = jwtService.generateAccessToken(admin.getId(), admin.getEmail());
+        String studentToken = jwtService.generateAccessToken(student.getId(), student.getEmail());
+
+        EquipmentCategoryEntity category = categoryRepository.findAllByOrderByIdAsc().getFirst();
+        StorageLocationEntity location = storageLocationRepository.findAll().getFirst();
+
+        // Create model without overrides
+        MvcResult noOverrideResult = mockMvc.perform(post("/api/v1/equipment-models")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "No Override Model " + UUID.randomUUID().toString().substring(0, 6),
+                                "categoryId", category.getId()
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long noOverrideId = objectMapper.readTree(noOverrideResult.getResponse().getContentAsString()).get("id").asLong();
+
+        // Create model with explicit overrides
+        MvcResult withOverrideResult = mockMvc.perform(post("/api/v1/equipment-models")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "With Override Model " + UUID.randomUUID().toString().substring(0, 6),
+                                "categoryId", category.getId(),
+                                "maxBookingDaysOverride", 5,
+                                "minAdvanceHoursOverride", 48
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long withOverrideId = objectMapper.readTree(withOverrideResult.getResponse().getContentAsString()).get("id").asLong();
+
+        persistUnit(
+                equipmentModelRepository.findById(noOverrideId).orElseThrow(),
+                "OVR-NO-" + UUID.randomUUID().toString().substring(0, 8),
+                OwnerInfo.UNIVERSITY,
+                ConditionStatus.WORKING,
+                location,
+                false
+        );
+        persistUnit(
+                equipmentModelRepository.findById(withOverrideId).orElseThrow(),
+                "OVR-YES-" + UUID.randomUUID().toString().substring(0, 8),
+                OwnerInfo.UNIVERSITY,
+                ConditionStatus.WORKING,
+                location,
+                false
+        );
+
+        int globalMaxDays = Integer.parseInt(jdbcTemplate.queryForObject(
+                "SELECT setting_value FROM booking_settings WHERE setting_key = 'default_max_booking_days'",
+                String.class));
+        int globalMinHours = Integer.parseInt(jdbcTemplate.queryForObject(
+                "SELECT setting_value FROM booking_settings WHERE setting_key = 'default_min_advance_hours'",
+                String.class));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // Verify GET /api/v1/equipment-models/{id} without overrides
+        mockMvc.perform(get("/api/v1/equipment-models/{id}", noOverrideId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxBookingDaysOverride").value(nullValue()))
+                .andExpect(jsonPath("$.minAdvanceHoursOverride").value(nullValue()))
+                .andExpect(jsonPath("$.effectiveMaxBookingDays").value(globalMaxDays))
+                .andExpect(jsonPath("$.effectiveMinAdvanceHours").value(globalMinHours));
+
+        // Verify GET /api/v1/equipment-models/{id} with overrides
+        mockMvc.perform(get("/api/v1/equipment-models/{id}", withOverrideId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxBookingDaysOverride").value(5))
+                .andExpect(jsonPath("$.minAdvanceHoursOverride").value(48))
+                .andExpect(jsonPath("$.effectiveMaxBookingDays").value(5))
+                .andExpect(jsonPath("$.effectiveMinAdvanceHours").value(48));
+
+        // Verify GET /api/v1/equipment-models list contains both with expected override fields
+        MvcResult listResult = mockMvc.perform(get("/api/v1/equipment-models")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode listJson = objectMapper.readTree(listResult.getResponse().getContentAsString());
+
+        JsonNode noOverrideNode = findById(listJson, noOverrideId);
+        assertThat(noOverrideNode.get("maxBookingDaysOverride").isNull()).isTrue();
+        assertThat(noOverrideNode.get("minAdvanceHoursOverride").isNull()).isTrue();
+        assertThat(noOverrideNode.get("effectiveMaxBookingDays").asInt()).isEqualTo(globalMaxDays);
+        assertThat(noOverrideNode.get("effectiveMinAdvanceHours").asInt()).isEqualTo(globalMinHours);
+
+        JsonNode withOverrideNode = findById(listJson, withOverrideId);
+        assertThat(withOverrideNode.get("maxBookingDaysOverride").asInt()).isEqualTo(5);
+        assertThat(withOverrideNode.get("minAdvanceHoursOverride").asInt()).isEqualTo(48);
+        assertThat(withOverrideNode.get("effectiveMaxBookingDays").asInt()).isEqualTo(5);
+        assertThat(withOverrideNode.get("effectiveMinAdvanceHours").asInt()).isEqualTo(48);
+
+        // Update overrides via PUT and verify updated values are returned
+        mockMvc.perform(put("/api/v1/equipment-models/{id}", noOverrideId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Updated Override Model",
+                                "categoryId", category.getId(),
+                                "maxBookingDaysOverride", 3,
+                                "minAdvanceHoursOverride", 0,
+                                "isBookingBlocked", false
+                        ))))
+                .andExpect(status().isOk());
+
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/api/v1/equipment-models/{id}", noOverrideId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxBookingDaysOverride").value(3))
+                .andExpect(jsonPath("$.minAdvanceHoursOverride").value(0))
+                .andExpect(jsonPath("$.effectiveMaxBookingDays").value(3))
+                .andExpect(jsonPath("$.effectiveMinAdvanceHours").value(0));
+    }
+
     private static TaskTypeEntity findTaskTypeByCode(List<TaskTypeEntity> taskTypes, String code) {
         return taskTypes.stream()
                 .filter(t -> code.equals(t.getCode()))

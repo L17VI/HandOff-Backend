@@ -149,6 +149,8 @@ class EquipmentModelControllerTest {
                 null,
                 14,
                 24,
+                14,
+                null,
                 List.of(new TaskTypeSummaryDto(1L, "EXHIBITION", "Выставка")),
                 true,
                 null,
@@ -193,6 +195,10 @@ class EquipmentModelControllerTest {
                 .andExpect(jsonPath("$[0].id").value(12))
                 .andExpect(jsonPath("$[0].isBookingBlocked").value(false))
                 .andExpect(jsonPath("$[0].bookingBlocked").doesNotExist())
+                .andExpect(jsonPath("$[0].effectiveMaxBookingDays").value(14))
+                .andExpect(jsonPath("$[0].effectiveMinAdvanceHours").value(24))
+                .andExpect(jsonPath("$[0].maxBookingDaysOverride").value(14))
+                .andExpect(jsonPath("$[0].minAdvanceHoursOverride").value(nullValue()))
                 .andExpect(jsonPath("$[0].bookable").value(true))
                 .andExpect(jsonPath("$[0].availabilityNote").value(nullValue()))
                 .andExpect(jsonPath("$[0].totalWorkingUnits").value(3))
@@ -227,6 +233,8 @@ class EquipmentModelControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(12))
                 .andExpect(jsonPath("$.isBookingBlocked").value(false))
+                .andExpect(jsonPath("$.maxBookingDaysOverride").value(14))
+                .andExpect(jsonPath("$.minAdvanceHoursOverride").value(nullValue()))
                 .andExpect(jsonPath("$.recommendations[0].isMandatoryHint").value(true));
 
         mockMvc.perform(get("/api/v1/equipment-models/999")

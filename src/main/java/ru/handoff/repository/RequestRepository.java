@@ -31,6 +31,8 @@ public interface RequestRepository
     @EntityGraph(attributePaths = {"user", "event", "taskType"})
     Optional<RequestEntity> findWithDetailsById(Long id);
 
+    boolean existsByTaskTypeId(Long taskTypeId);
+
     /**
      * Reads current persisted {@link RequestStatus} directly from DB (bypassing entity L1 state)
      * after acquiring pessimistic locks.

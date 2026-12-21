@@ -26,9 +26,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,6 +38,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -76,6 +79,10 @@ class RecommendationControllerTest {
 
     @Test
     void unauthenticatedRequestsShouldReturn401() throws Exception {
+        mockMvc.perform(get("/api/v1/recommendations"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
         mockMvc.perform(post("/api/v1/recommendations")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"sourceModelId\":12,\"recommendedModelId\":45,\"recommendedQuantity\":1}"))
@@ -85,6 +92,61 @@ class RecommendationControllerTest {
         mockMvc.perform(delete("/api/v1/recommendations/5"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
+
+        verifyNoInteractions(recommendationService);
+    }
+
+    @Test
+    @WithMockUser(roles = "STUDENT")
+    void studentGetRecommendationsShouldReturn200WithFiltersAndIsMandatoryHint() throws Exception {
+        EquipmentRecommendationDto dto = new EquipmentRecommendationDto(
+                7L,
+                RecommendationSourceType.CATEGORY,
+                1L,
+                null,
+                45L,
+                "Кабель HDMI 5м",
+                2,
+                true,
+                "Обязательный кабель",
+                Instant.parse("2026-12-12T10:00:00Z")
+        );
+        when(recommendationService.getRecommendations(
+                RecommendationSourceType.CATEGORY, 1L, null, 45L))
+                .thenReturn(List.of(dto));
+
+        MvcResult result = mockMvc.perform(get("/api/v1/recommendations")
+                        .param("sourceType", "CATEGORY")
+                        .param("sourceCategoryId", "1")
+                        .param("recommendedModelId", "45"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].sourceType").value("CATEGORY"))
+                .andExpect(jsonPath("$[0].sourceCategoryId").value(1))
+                .andExpect(jsonPath("$[0].sourceModelId").value(nullValue()))
+                .andExpect(jsonPath("$[0].recommendedModelId").value(45))
+                .andExpect(jsonPath("$[0].recommendedQuantity").value(2))
+                .andExpect(jsonPath("$[0].isMandatoryHint").value(true))
+                .andExpect(jsonPath("$[0].mandatoryHint").doesNotExist())
+                .andReturn();
+
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(json.get(0).has("isMandatoryHint")).isTrue();
+        assertThat(json.get(0).has("mandatoryHint")).isFalse();
+
+        verify(recommendationService).getRecommendations(
+                RecommendationSourceType.CATEGORY, 1L, null, 45L);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void invalidSourceTypeQueryParamShouldReturn400BeforeService() throws Exception {
+        mockMvc.perform(get("/api/v1/recommendations")
+                        .param("sourceType", "INVALID"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
 
         verifyNoInteractions(recommendationService);
     }
