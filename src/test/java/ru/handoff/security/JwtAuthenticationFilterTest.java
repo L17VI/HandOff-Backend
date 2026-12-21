@@ -83,26 +83,25 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void shouldSkipFilterForLoginAndRefreshEvenWithBrokenBearerHeader() throws Exception {
-        MockHttpServletRequest loginRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
-        loginRequest.addHeader(HttpHeaders.AUTHORIZATION, "Bearer invalid.jwt.token");
-        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
-        MockFilterChain loginChain = new MockFilterChain();
+    void shouldSkipFilterForPublicAuthEndpointsEvenWithBrokenBearerHeader() throws Exception {
+        for (String path : List.of(
+                "/api/v1/auth/login",
+                "/api/v1/auth/refresh",
+                "/api/v1/auth/logout",
+                "/api/v1/auth/password-reset/request",
+                "/api/v1/auth/password-reset/confirm"
+        )) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+            request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer invalid.jwt.token");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
 
-        filter.doFilter(loginRequest, loginResponse, loginChain);
+            filter.doFilter(request, response, chain);
 
-        assertThat(loginChain.getRequest()).isNotNull();
-        assertThat(loginResponse.getStatus()).isEqualTo(200);
+            assertThat(chain.getRequest()).as("Expected filter skip for %s", path).isNotNull();
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
 
-        MockHttpServletRequest refreshRequest = new MockHttpServletRequest("POST", "/api/v1/auth/refresh");
-        refreshRequest.addHeader(HttpHeaders.AUTHORIZATION, "Bearer ");
-        MockHttpServletResponse refreshResponse = new MockHttpServletResponse();
-        MockFilterChain refreshChain = new MockFilterChain();
-
-        filter.doFilter(refreshRequest, refreshResponse, refreshChain);
-
-        assertThat(refreshChain.getRequest()).isNotNull();
-        assertThat(refreshResponse.getStatus()).isEqualTo(200);
         verify(userRepository, never()).findById(any());
     }
 

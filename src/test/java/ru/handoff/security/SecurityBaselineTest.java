@@ -124,6 +124,36 @@ class SecurityBaselineTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.validationErrors.refreshToken").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header("Authorization", "Bearer expired-or-stale-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.refreshToken").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/auth/password-reset/request")
+                        .header("Authorization", "Bearer expired-or-stale-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.email").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/auth/password-reset/confirm")
+                        .header("Authorization", "Bearer expired-or-stale-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.token").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.newPassword").isNotEmpty());
+
+        mockMvc.perform(post("/api/v1/users/me/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

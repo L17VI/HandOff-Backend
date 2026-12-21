@@ -208,6 +208,49 @@ class SecurityAuditIntegrationTest {
     }
 
     @Test
+    void logoutAndPasswordResetEndpointsEnforceRateLimit() throws Exception {
+        Map<String, String> endpointPayloads = Map.of(
+                "/api/v1/auth/password-reset/request",
+                objectMapper.writeValueAsString(Map.of("email", "rl-reset-" + UUID.randomUUID() + "@handoff.local")),
+                "/api/v1/auth/password-reset/confirm",
+                objectMapper.writeValueAsString(Map.of("token", "unknown-token", "newPassword", "StrongPass123!")),
+                "/api/v1/auth/logout",
+                objectMapper.writeValueAsString(Map.of("refreshToken", "invalid-refresh-token"))
+        );
+
+        int ipOctet = 10;
+        for (Map.Entry<String, String> entry : endpointPayloads.entrySet()) {
+            String remoteAddr = "10.10.1." + (ipOctet++);
+            for (int i = 0; i < 3; i++) {
+                mockMvc.perform(post(entry.getKey())
+                                .with(req -> {
+                                    req.setRemoteAddr(remoteAddr);
+                                    return req;
+                                })
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(entry.getValue()))
+                        .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotEqualTo(429));
+            }
+
+            MvcResult limited = mockMvc.perform(post(entry.getKey())
+                            .with(req -> {
+                                req.setRemoteAddr(remoteAddr);
+                                return req;
+                            })
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(entry.getValue()))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().exists("Retry-After"))
+                    .andExpect(header().exists("X-Request-Id"))
+                    .andExpect(jsonPath("$.status").value(429))
+                    .andReturn();
+
+            JsonNode json = objectMapper.readTree(limited.getResponse().getContentAsString());
+            assertThat(json.get("requestId").asString()).isEqualTo(limited.getResponse().getHeader("X-Request-Id"));
+        }
+    }
+
+    @Test
     void searchParametersResistSqlInjectionPayloads() throws Exception {
         UserEntity admin = createUser(RoleCode.ADMIN);
         String adminToken = tokenFor(admin);

@@ -129,6 +129,26 @@ class AuthRateLimitFilterTest {
         }
     }
 
+    @Test
+    void limitsLogoutAndPasswordResetEndpoints() throws ServletException, IOException {
+        for (String path : new String[]{
+                "/api/v1/auth/logout",
+                "/api/v1/auth/password-reset/request",
+                "/api/v1/auth/password-reset/confirm"
+        }) {
+            String ip = "10.1.0." + Math.abs(path.hashCode() % 200);
+            for (int i = 0; i < 2; i++) {
+                MockHttpServletResponse res = new MockHttpServletResponse();
+                filter.doFilter(authRequest("POST", path, ip), res, new MockFilterChain());
+                assertThat(res.getStatus()).isEqualTo(200);
+            }
+            MockHttpServletResponse blocked = new MockHttpServletResponse();
+            filter.doFilter(authRequest("POST", path, ip), blocked, new MockFilterChain());
+            assertThat(blocked.getStatus()).as("Expected 429 for %s", path).isEqualTo(429);
+            assertThat(blocked.getHeader("Retry-After")).isEqualTo("60");
+        }
+    }
+
     private static MockHttpServletRequest authRequest(String method, String uri, String remoteAddr) {
         MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
         request.setRemoteAddr(remoteAddr);
