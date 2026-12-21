@@ -32,6 +32,7 @@ public class RequestLifecycleMaintenanceService {
     private final RequestRepository requestRepository;
     private final RequestItemUnitRepository requestItemUnitRepository;
     private final NotificationDispatchService notificationDispatchService;
+    private final RequestStatusHistoryService requestStatusHistoryService;
     private final TransactionOperations transactionOperations;
     private final Clock clock;
 
@@ -40,12 +41,14 @@ public class RequestLifecycleMaintenanceService {
             RequestRepository requestRepository,
             RequestItemUnitRepository requestItemUnitRepository,
             NotificationDispatchService notificationDispatchService,
+            RequestStatusHistoryService requestStatusHistoryService,
             TransactionOperations transactionOperations
     ) {
         this(
                 requestRepository,
                 requestItemUnitRepository,
                 notificationDispatchService,
+                requestStatusHistoryService,
                 transactionOperations,
                 Clock.systemUTC()
         );
@@ -55,6 +58,7 @@ public class RequestLifecycleMaintenanceService {
             RequestRepository requestRepository,
             RequestItemUnitRepository requestItemUnitRepository,
             NotificationDispatchService notificationDispatchService,
+            RequestStatusHistoryService requestStatusHistoryService,
             TransactionOperations transactionOperations,
             Clock clock
     ) {
@@ -63,6 +67,8 @@ public class RequestLifecycleMaintenanceService {
                 requestItemUnitRepository, "requestItemUnitRepository must not be null");
         this.notificationDispatchService = Objects.requireNonNull(
                 notificationDispatchService, "notificationDispatchService must not be null");
+        this.requestStatusHistoryService = Objects.requireNonNull(
+                requestStatusHistoryService, "requestStatusHistoryService must not be null");
         this.transactionOperations = Objects.requireNonNull(
                 transactionOperations, "transactionOperations must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -137,6 +143,14 @@ public class RequestLifecycleMaintenanceService {
                     }
                     request.setStatus(RequestStatus.OVERDUE);
                     requestRepository.save(request);
+                    requestStatusHistoryService.recordTransition(
+                            request,
+                            RequestStatus.ISSUED,
+                            RequestStatus.OVERDUE,
+                            null,
+                            "Automatically marked overdue after return deadline",
+                            now
+                    );
                     notificationDispatchService.dispatchOverdueAlertNotifications(request);
                     log.info("Request transitioned to OVERDUE: requestId={}, fromStatus=ISSUED", requestId);
                     return Boolean.TRUE;
@@ -176,6 +190,14 @@ public class RequestLifecycleMaintenanceService {
                     }
                     request.setStatus(RequestStatus.EXPIRED);
                     requestRepository.save(request);
+                    requestStatusHistoryService.recordTransition(
+                            request,
+                            RequestStatus.PENDING,
+                            RequestStatus.EXPIRED,
+                            null,
+                            "Automatically expired after start date",
+                            now
+                    );
                     log.info("Request transitioned to EXPIRED: requestId={}, fromStatus=PENDING", requestId);
                     return Boolean.TRUE;
                 });
@@ -202,6 +224,14 @@ public class RequestLifecycleMaintenanceService {
                     }
                     request.setStatus(RequestStatus.EXPIRED);
                     requestRepository.save(request);
+                    requestStatusHistoryService.recordTransition(
+                            request,
+                            RequestStatus.APPROVED,
+                            RequestStatus.EXPIRED,
+                            null,
+                            "Automatically expired after end date",
+                            now
+                    );
                     requestItemUnitRepository.deleteByRequestId(requestId);
                     log.info("Request transitioned to EXPIRED and reserved units released: requestId={}, fromStatus=APPROVED",
                             requestId);

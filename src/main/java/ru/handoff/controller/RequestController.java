@@ -23,6 +23,7 @@ import ru.handoff.dto.CreateExtensionRequest;
 import ru.handoff.dto.CreateRequestRequest;
 import ru.handoff.dto.RejectRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
+import ru.handoff.dto.RequestStatusHistoryDto;
 import ru.handoff.dto.ResolveReturnIssueRequest;
 import ru.handoff.dto.ReturnRequestRequest;
 import ru.handoff.dto.VerifyReturnRequest;
@@ -92,6 +93,22 @@ public class RequestController {
             throw new UnauthorizedException("Authentication is required");
         }
         return requestReadService.getRequestById(id, principal);
+    }
+
+    @GetMapping("/{id}/history")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Получить полную хронологическую историю смены статусов заявки",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public List<RequestStatusHistoryDto> getRequestHistory(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return requestReadService.getRequestHistory(id, principal);
     }
 
     @PostMapping

@@ -44,12 +44,14 @@ public record RequestDetailDto(
         Instant createdAt,
         List<RequestItemDto> items,
         List<RequestExtensionDto> extensions,
-        List<ReturnIssueDto> returnIssues
+        List<ReturnIssueDto> returnIssues,
+        List<RequestStatusHistoryDto> statusHistory
 ) {
 
     public RequestDetailDto {
         items = items == null ? List.of() : List.copyOf(items);
         extensions = extensions == null ? List.of() : List.copyOf(extensions);
         returnIssues = returnIssues == null ? List.of() : List.copyOf(returnIssues);
+        statusHistory = statusHistory == null ? List.of() : List.copyOf(statusHistory);
     }
 }

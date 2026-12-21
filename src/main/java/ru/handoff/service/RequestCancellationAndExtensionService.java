@@ -58,6 +58,7 @@ public class RequestCancellationAndExtensionService {
     private final EquipmentUnitAvailabilityService availabilityService;
     private final NotificationDispatchService notificationDispatchService;
     private final RequestReviewService requestReviewService;
+    private final RequestStatusHistoryService requestStatusHistoryService;
     private final RequestDetailAssembler requestDetailAssembler;
     private final Clock clock;
 
@@ -73,6 +74,7 @@ public class RequestCancellationAndExtensionService {
             EquipmentUnitAvailabilityService availabilityService,
             NotificationDispatchService notificationDispatchService,
             RequestReviewService requestReviewService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler
     ) {
         this(
@@ -86,6 +88,7 @@ public class RequestCancellationAndExtensionService {
                 availabilityService,
                 notificationDispatchService,
                 requestReviewService,
+                requestStatusHistoryService,
                 requestDetailAssembler,
                 Clock.systemUTC()
         );
@@ -102,6 +105,7 @@ public class RequestCancellationAndExtensionService {
             EquipmentUnitAvailabilityService availabilityService,
             NotificationDispatchService notificationDispatchService,
             RequestReviewService requestReviewService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler,
             Clock clock
     ) {
@@ -123,6 +127,8 @@ public class RequestCancellationAndExtensionService {
                 notificationDispatchService, "notificationDispatchService must not be null");
         this.requestReviewService = Objects.requireNonNull(
                 requestReviewService, "requestReviewService must not be null");
+        this.requestStatusHistoryService = Objects.requireNonNull(
+                requestStatusHistoryService, "requestStatusHistoryService must not be null");
         this.requestDetailAssembler = Objects.requireNonNull(
                 requestDetailAssembler, "requestDetailAssembler must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -148,6 +154,8 @@ public class RequestCancellationAndExtensionService {
 
         request.setStatus(RequestStatus.CANCELLED);
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        requestStatusHistoryService.recordTransition(
+                savedRequest, persistedStatus, RequestStatus.CANCELLED, principal.id(), null, clock.instant());
         return requestDetailAssembler.assemble(savedRequest);
     }
 
@@ -255,6 +263,16 @@ public class RequestCancellationAndExtensionService {
         }
 
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        if (autoApprove && persistedStatus == RequestStatus.OVERDUE) {
+            requestStatusHistoryService.recordTransition(
+                    savedRequest,
+                    RequestStatus.OVERDUE,
+                    RequestStatus.ISSUED,
+                    principal.id(),
+                    "Auto-approved extension",
+                    now
+            );
+        }
         return requestDetailAssembler.assemble(savedRequest);
     }
 
@@ -320,6 +338,16 @@ public class RequestCancellationAndExtensionService {
             request.setStatus(RequestStatus.ISSUED);
         }
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        if (persistedRequestStatus == RequestStatus.OVERDUE) {
+            requestStatusHistoryService.recordTransition(
+                    savedRequest,
+                    RequestStatus.OVERDUE,
+                    RequestStatus.ISSUED,
+                    principal.id(),
+                    "Extension approved",
+                    now
+            );
+        }
 
         notificationDispatchService.dispatchExtensionDecisionNotification(savedRequest, extension);
         return requestDetailAssembler.assemble(savedRequest);

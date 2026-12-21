@@ -8,6 +8,7 @@ import ru.handoff.dto.RequestDetailDto;
 import ru.handoff.dto.RequestEventSummaryDto;
 import ru.handoff.dto.RequestExtensionDto;
 import ru.handoff.dto.RequestItemDto;
+import ru.handoff.dto.RequestStatusHistoryDto;
 import ru.handoff.dto.RequestUserSummaryDto;
 import ru.handoff.dto.ReturnIssueDto;
 import ru.handoff.dto.TaskTypeSummaryDto;
@@ -19,12 +20,14 @@ import ru.handoff.entity.RequestExtensionEntity;
 import ru.handoff.entity.RequestItemEntity;
 import ru.handoff.entity.RequestItemUnitEntity;
 import ru.handoff.entity.RequestStatus;
+import ru.handoff.entity.RequestStatusHistoryEntity;
 import ru.handoff.entity.ReturnIssueEntity;
 import ru.handoff.entity.StorageLocationType;
 import ru.handoff.repository.EquipmentUnitRepository;
 import ru.handoff.repository.RequestExtensionRepository;
 import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
+import ru.handoff.repository.RequestStatusHistoryRepository;
 import ru.handoff.repository.ReturnIssueRepository;
 
 import java.time.Instant;
@@ -66,6 +69,7 @@ public class RequestDetailAssembler {
     private final RequestItemUnitRepository requestItemUnitRepository;
     private final RequestExtensionRepository requestExtensionRepository;
     private final ReturnIssueRepository returnIssueRepository;
+    private final RequestStatusHistoryRepository requestStatusHistoryRepository;
     private final EquipmentUnitRepository equipmentUnitRepository;
     private final EquipmentUnitAvailabilityService availabilityService;
 
@@ -87,10 +91,26 @@ public class RequestDetailAssembler {
             boolean inQueue,
             boolean requiresOwnerApproval
     ) {
+        return assembleCreated(request, items, assignedUnitsByItemId, List.of(), inQueue, requiresOwnerApproval);
+    }
+
+    /**
+     * Assembles a {@link RequestDetailDto} from already-persisted request-creation entities without extra queries.
+     */
+    public RequestDetailDto assembleCreated(
+            RequestEntity request,
+            List<RequestItemEntity> items,
+            Map<Long, List<EquipmentUnitEntity>> assignedUnitsByItemId,
+            List<RequestStatusHistoryEntity> statusHistory,
+            boolean inQueue,
+            boolean requiresOwnerApproval
+    ) {
         Objects.requireNonNull(request, "request must not be null");
         Objects.requireNonNull(items, "items must not be null");
         Map<Long, List<EquipmentUnitEntity>> safeUnits =
                 assignedUnitsByItemId == null ? Map.of() : assignedUnitsByItemId;
+        List<RequestStatusHistoryEntity> safeHistory =
+                statusHistory == null ? List.of() : statusHistory;
 
         return buildDto(
                 request,
@@ -98,6 +118,7 @@ public class RequestDetailAssembler {
                 safeUnits,
                 List.of(),
                 List.of(),
+                safeHistory,
                 inQueue,
                 requiresOwnerApproval
         );
@@ -153,6 +174,10 @@ public class RequestDetailAssembler {
                 returnIssueRepository.findByRequestIdInOrderByIdAsc(requestIds).stream()
                         .collect(Collectors.groupingBy(issue -> issue.getRequest().getId()));
 
+        Map<Long, List<RequestStatusHistoryEntity>> statusHistoryByRequestId =
+                requestStatusHistoryRepository.findByRequestIdInOrderByChangedAtAscIdAsc(requestIds).stream()
+                        .collect(Collectors.groupingBy(h -> h.getRequest().getId()));
+
         Map<Long, List<EquipmentUnitEntity>> workingUnitsByModelId = loadWorkingUnitsForPendingRequests(
                 requests, itemsByRequestId);
         Map<TimeWindow, Set<Long>> occupiedUnitsCache = new HashMap<>();
@@ -164,6 +189,8 @@ public class RequestDetailAssembler {
                     extensionsByRequestId.getOrDefault(request.getId(), List.of());
             List<ReturnIssueEntity> returnIssues =
                     returnIssuesByRequestId.getOrDefault(request.getId(), List.of());
+            List<RequestStatusHistoryEntity> statusHistory =
+                    statusHistoryByRequestId.getOrDefault(request.getId(), List.of());
 
             boolean inQueue = false;
             boolean requiresOwnerApproval;
@@ -193,6 +220,7 @@ public class RequestDetailAssembler {
                     unitsByItemId,
                     extensions,
                     returnIssues,
+                    statusHistory,
                     inQueue,
                     requiresOwnerApproval
             ));
@@ -256,6 +284,7 @@ public class RequestDetailAssembler {
             Map<Long, List<EquipmentUnitEntity>> unitsByItemId,
             List<RequestExtensionEntity> extensions,
             List<ReturnIssueEntity> returnIssues,
+            List<RequestStatusHistoryEntity> statusHistory,
             boolean inQueue,
             boolean requiresOwnerApproval
     ) {
@@ -281,6 +310,10 @@ public class RequestDetailAssembler {
 
         List<ReturnIssueDto> returnIssueDtos = returnIssues.stream()
                 .map(ReturnIssueDto::from)
+                .toList();
+
+        List<RequestStatusHistoryDto> statusHistoryDtos = statusHistory.stream()
+                .map(RequestStatusHistoryDto::from)
                 .toList();
 
         boolean isReturnVerified = request.getStatus() == RequestStatus.RETURNED
@@ -312,7 +345,8 @@ public class RequestDetailAssembler {
                 request.getCreatedAt(),
                 itemDtos,
                 extensionDtos,
-                returnIssueDtos
+                returnIssueDtos,
+                statusHistoryDtos
         );
     }
 

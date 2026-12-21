@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.handoff.entity.EquipmentUnitEntity;
+import ru.handoff.entity.RequestStatus;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -105,5 +106,27 @@ public interface EquipmentUnitRepository
             @Param("rangeStart") Instant rangeStart,
             @Param("rangeEnd") Instant rangeEnd,
             @Param("excludeRequestId") Long excludeRequestId
+    );
+
+    /**
+     * Loads occupied {@code (unitId, startDate, endDate)} intervals for the given units
+     * intersecting {@code [windowStart, windowEnd)}.
+     */
+    @Query("""
+            SELECT new ru.handoff.repository.UnitOccupancyInterval(u.id, r.startDate, r.endDate)
+            FROM RequestItemUnitEntity riu
+            JOIN riu.unit u
+            JOIN riu.requestItem ri
+            JOIN ri.request r
+            WHERE u.id IN :unitIds
+              AND r.status IN :occupiedStatuses
+              AND r.startDate < :windowEnd
+              AND r.endDate > :windowStart
+            """)
+    List<UnitOccupancyInterval> findOccupiedUnitIntervals(
+            @Param("unitIds") Collection<Long> unitIds,
+            @Param("occupiedStatuses") Collection<RequestStatus> occupiedStatuses,
+            @Param("windowStart") Instant windowStart,
+            @Param("windowEnd") Instant windowEnd
     );
 }

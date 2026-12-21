@@ -66,6 +66,7 @@ public class RequestReviewService {
     private final EquipmentUnitRepository equipmentUnitRepository;
     private final EquipmentUnitAvailabilityService availabilityService;
     private final NotificationDispatchService notificationDispatchService;
+    private final RequestStatusHistoryService requestStatusHistoryService;
     private final RequestDetailAssembler requestDetailAssembler;
     private final Clock clock;
 
@@ -78,6 +79,7 @@ public class RequestReviewService {
             EquipmentUnitRepository equipmentUnitRepository,
             EquipmentUnitAvailabilityService availabilityService,
             NotificationDispatchService notificationDispatchService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler
     ) {
         this(
@@ -88,6 +90,7 @@ public class RequestReviewService {
                 equipmentUnitRepository,
                 availabilityService,
                 notificationDispatchService,
+                requestStatusHistoryService,
                 requestDetailAssembler,
                 Clock.systemUTC()
         );
@@ -101,6 +104,7 @@ public class RequestReviewService {
             EquipmentUnitRepository equipmentUnitRepository,
             EquipmentUnitAvailabilityService availabilityService,
             NotificationDispatchService notificationDispatchService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler,
             Clock clock
     ) {
@@ -117,6 +121,8 @@ public class RequestReviewService {
                 availabilityService, "availabilityService must not be null");
         this.notificationDispatchService = Objects.requireNonNull(
                 notificationDispatchService, "notificationDispatchService must not be null");
+        this.requestStatusHistoryService = Objects.requireNonNull(
+                requestStatusHistoryService, "requestStatusHistoryService must not be null");
         this.requestDetailAssembler = Objects.requireNonNull(
                 requestDetailAssembler, "requestDetailAssembler must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -203,6 +209,8 @@ public class RequestReviewService {
         request.setReviewedByUserId(principal.id());
         request.setReviewedAt(now);
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        requestStatusHistoryService.recordTransition(
+                savedRequest, RequestStatus.PENDING, RequestStatus.APPROVED, principal.id(), null, now);
 
         autoRejectInsufficientCompetingPending(
                 savedRequest,
@@ -251,6 +259,8 @@ public class RequestReviewService {
         request.setReviewedByUserId(principal.id());
         request.setReviewedAt(now);
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        requestStatusHistoryService.recordTransition(
+                savedRequest, RequestStatus.PENDING, RequestStatus.REJECTED, principal.id(), normalizedReason, now);
 
         notificationDispatchService.dispatchRequestRejectedNotification(savedRequest, normalizedReason);
         return requestDetailAssembler.assemble(savedRequest);
@@ -484,6 +494,14 @@ public class RequestReviewService {
         if (!toReject.isEmpty()) {
             requestRepository.saveAllAndFlush(toReject);
             for (RequestEntity rejected : toReject) {
+                requestStatusHistoryService.recordTransition(
+                        rejected,
+                        RequestStatus.PENDING,
+                        RequestStatus.REJECTED,
+                        null,
+                        AUTO_REJECT_RESERVED_REASON,
+                        now
+                );
                 notificationDispatchService.dispatchRequestRejectedNotification(
                         rejected, AUTO_REJECT_RESERVED_REASON);
             }
