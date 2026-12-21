@@ -27,7 +27,10 @@ class PhotoUrlValidatorTest {
             "https://example.com/a..b.jpg",
             "equipment/epson-eb-685w/main.jpg",
             "/equipment/epson-eb-685w/main.jpg",
-            "equipment/img..v2.png"
+            "equipment/img..v2.png",
+            "/api/v1/files/photos/550e8400-e29b-41d4-a716-446655440000.jpg",
+            "/api/v1/files/photos/550e8400-e29b-41d4-a716-446655440000.png",
+            "/api/v1/files/photos/550e8400-e29b-41d4-a716-446655440000.webp"
     })
     void shouldAcceptSafeHttpsHttpAndRelativeAssetUrls(String input) {
         String normalized = PhotoUrlValidator.normalizeAndValidate(input);

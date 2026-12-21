@@ -97,6 +97,7 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/ping").permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/api/v1/files/photos/*").permitAll();
                     auth.requestMatchers(HttpMethod.POST,
                             "/api/v1/auth/login",
                             "/api/v1/auth/refresh",
