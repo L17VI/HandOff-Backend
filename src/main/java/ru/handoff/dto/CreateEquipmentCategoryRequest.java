@@ -15,6 +15,7 @@ public record CreateEquipmentCategoryRequest(
         @Size(max = 100, message = "Name must not exceed 100 characters")
         String name,
 
+        @Size(max = 2000, message = "Description must not exceed 2000 characters")
         String description
 ) {
 }

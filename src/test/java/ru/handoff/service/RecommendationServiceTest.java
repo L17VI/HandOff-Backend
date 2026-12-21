@@ -20,6 +20,7 @@ import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentRecommendationRepository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -171,6 +172,71 @@ class RecommendationServiceTest {
 
         assertThatThrownBy(() -> service.deleteRecommendation(999L))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getRecommendationsShouldForwardFilterFlagsAndRejectInvalidOrIncompatibleParams() {
+        EquipmentCategoryEntity cat = new EquipmentCategoryEntity();
+        cat.setId(2L);
+        EquipmentModelEntity sourceModel = model(10L, "Проектор");
+        EquipmentModelEntity recommended = model(20L, "Кабель HDMI");
+
+        EquipmentRecommendationEntity catRec = new EquipmentRecommendationEntity();
+        catRec.setId(1L);
+        catRec.setSourceCategory(cat);
+        catRec.setRecommendedModel(recommended);
+        catRec.setRecommendedQuantity(2);
+        catRec.setMandatoryHint(true);
+        catRec.setNote("К категории");
+        catRec.setCreatedAt(Instant.parse("2026-12-12T10:00:00Z"));
+
+        EquipmentRecommendationEntity modelRec = new EquipmentRecommendationEntity();
+        modelRec.setId(2L);
+        modelRec.setSourceModel(sourceModel);
+        modelRec.setRecommendedModel(recommended);
+        modelRec.setRecommendedQuantity(1);
+        modelRec.setMandatoryHint(false);
+        modelRec.setCreatedAt(Instant.parse("2026-12-12T10:05:00Z"));
+
+        when(recommendationRepository.findAllFilteredWithDetails(false, false, null, null, null))
+                .thenReturn(List.of(catRec, modelRec));
+        when(recommendationRepository.findAllFilteredWithDetails(true, false, 2L, null, 20L))
+                .thenReturn(List.of(catRec));
+        when(recommendationRepository.findAllFilteredWithDetails(false, true, null, 10L, null))
+                .thenReturn(List.of(modelRec));
+
+        List<EquipmentRecommendationDto> all = service.getRecommendations(null, null, null, null);
+        assertThat(all).hasSize(2);
+        assertThat(all.get(0).sourceType()).isEqualTo(RecommendationSourceType.CATEGORY);
+        assertThat(all.get(0).isMandatoryHint()).isTrue();
+        assertThat(all.get(1).sourceType()).isEqualTo(RecommendationSourceType.MODEL);
+        assertThat(all.get(1).isMandatoryHint()).isFalse();
+
+        List<EquipmentRecommendationDto> byCategory =
+                service.getRecommendations(RecommendationSourceType.CATEGORY, 2L, null, 20L);
+        assertThat(byCategory).hasSize(1);
+        assertThat(byCategory.get(0).id()).isEqualTo(1L);
+
+        List<EquipmentRecommendationDto> byModel =
+                service.getRecommendations(RecommendationSourceType.MODEL, null, 10L, null);
+        assertThat(byModel).hasSize(1);
+        assertThat(byModel.get(0).id()).isEqualTo(2L);
+
+        // Non-positive IDs
+        assertThatThrownBy(() -> service.getRecommendations(null, 0L, null, null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getRecommendations(null, null, -5L, null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getRecommendations(null, null, null, 0L))
+                .isInstanceOf(BadRequestException.class);
+
+        // Incompatible filters
+        assertThatThrownBy(() -> service.getRecommendations(null, 1L, 2L, null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getRecommendations(RecommendationSourceType.CATEGORY, null, 2L, null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getRecommendations(RecommendationSourceType.MODEL, 1L, null, null))
+                .isInstanceOf(BadRequestException.class);
     }
 
     private static EquipmentModelEntity model(Long id, String name) {

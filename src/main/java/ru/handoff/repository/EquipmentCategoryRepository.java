@@ -15,4 +15,8 @@ public interface EquipmentCategoryRepository extends JpaRepository<EquipmentCate
     boolean existsByCodeIgnoreCase(String code);
 
     boolean existsByNameIgnoreCase(String name);
+
+    boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
+
+    boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
 }

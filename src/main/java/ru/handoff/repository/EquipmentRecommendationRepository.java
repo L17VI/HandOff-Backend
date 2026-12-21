@@ -34,4 +34,28 @@ public interface EquipmentRecommendationRepository extends JpaRepository<Equipme
             @Param("modelIds") Collection<Long> modelIds,
             @Param("categoryIds") Collection<Long> categoryIds
     );
+
+    /**
+     * Loads recommendations matching optional source-type and entity ID filters in a single query.
+     */
+    @Query("""
+            SELECT r
+            FROM EquipmentRecommendationEntity r
+            JOIN FETCH r.recommendedModel
+            LEFT JOIN FETCH r.sourceCategory
+            LEFT JOIN FETCH r.sourceModel
+            WHERE (:onlyCategory = false OR r.sourceCategory IS NOT NULL)
+              AND (:onlyModel = false OR r.sourceModel IS NOT NULL)
+              AND (:sourceCategoryId IS NULL OR r.sourceCategory.id = :sourceCategoryId)
+              AND (:sourceModelId IS NULL OR r.sourceModel.id = :sourceModelId)
+              AND (:recommendedModelId IS NULL OR r.recommendedModel.id = :recommendedModelId)
+            ORDER BY r.id ASC
+            """)
+    List<EquipmentRecommendationEntity> findAllFilteredWithDetails(
+            @Param("onlyCategory") boolean onlyCategory,
+            @Param("onlyModel") boolean onlyModel,
+            @Param("sourceCategoryId") Long sourceCategoryId,
+            @Param("sourceModelId") Long sourceModelId,
+            @Param("recommendedModelId") Long recommendedModelId
+    );
 }

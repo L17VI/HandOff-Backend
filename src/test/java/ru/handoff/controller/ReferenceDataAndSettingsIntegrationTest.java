@@ -44,6 +44,7 @@ import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -366,6 +367,312 @@ class ReferenceDataAndSettingsIntegrationTest {
     }
 
     @Test
+    void categoriesUpdateAndDeleteShouldEnforceSecurityValidationConflictsAndModelReferenceCheck() throws Exception {
+        UserEntity admin = persistUserWithRole(RoleCode.ADMIN, null);
+        UserEntity curator = persistUserWithRole(RoleCode.CURATOR, null);
+        Long eventId = insertTestEvent(admin.getId());
+        UserEntity eventCurator = persistUserWithRole(RoleCode.EVENT_CURATOR, eventId);
+        UserEntity student = persistUserWithRole(RoleCode.STUDENT, null);
+
+        String adminToken = jwtService.generateAccessToken(admin.getId(), admin.getEmail());
+        String curatorToken = jwtService.generateAccessToken(curator.getId(), curator.getEmail());
+        String eventCuratorToken = jwtService.generateAccessToken(eventCurator.getId(), eventCurator.getEmail());
+        String studentToken = jwtService.generateAccessToken(student.getId(), student.getEmail());
+
+        long catAId = createCategory(adminToken, "cat_upd_a", "Категория Обн A", "Исходное описание");
+        long catBId = createCategory(adminToken, "cat_upd_b", "Категория Обн B", null);
+        long usedCatId = createCategory(adminToken, "cat_used_del", "Категория Занята", null);
+        insertTestEquipmentModel("Model Using Cat", usedCatId);
+
+        String updatePayload = objectMapper.writeValueAsString(Map.of(
+                "code", "cat_upd_a_v2",
+                "name", "Категория Обн A v2",
+                "description", "Обновлённое описание"
+        ));
+
+        // 401 without token
+        mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/categories/{id}", catAId))
+                .andExpect(status().isUnauthorized());
+
+        // 403 for STUDENT, CURATOR, EVENT_CURATOR
+        for (String token : List.of(studentToken, curatorToken, eventCuratorToken)) {
+            mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(updatePayload))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/v1/categories/{id}", catAId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
+
+        // PUT success -> 200
+        mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(catAId))
+                .andExpect(jsonPath("$.code").value("CAT_UPD_A_V2"))
+                .andExpect(jsonPath("$.name").value("Категория Обн A v2"))
+                .andExpect(jsonPath("$.description").value("Обновлённое описание"));
+
+        // PUT keeping own code/name -> 200
+        mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "cat_upd_a_v2",
+                                "name", "Категория Обн A v2",
+                                "description", "   "
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("CAT_UPD_A_V2"))
+                .andExpect(jsonPath("$.description").value(nullValue()));
+
+        // PUT conflict with another category's code/name -> 409
+        mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "cat_upd_b",
+                                "name", "Уникальное имя для A"
+                        ))))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "unique_code_a",
+                                "name", "категория обн b"
+                        ))))
+                .andExpect(status().isConflict());
+
+        // PUT invalid payload (including description > 2000) -> 400
+        mockMvc.perform(put("/api/v1/categories/{id}", catAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", " ",
+                                "name", "",
+                                "description", "D".repeat(2001)
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.code").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.name").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.description").isNotEmpty());
+
+        // PUT/DELETE non-existent -> 404
+        mockMvc.perform(put("/api/v1/categories/{id}", 9999999L)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/categories/{id}", 9999999L)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+
+        // DELETE category referenced by equipment model -> 409
+        mockMvc.perform(delete("/api/v1/categories/{id}", usedCatId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+
+        // DELETE unused category -> 204 and absent from GET
+        mockMvc.perform(delete("/api/v1/categories/{id}", catBId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+
+        MvcResult listAfterDelete = mockMvc.perform(get("/api/v1/categories")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode catsJson = objectMapper.readTree(listAfterDelete.getResponse().getContentAsString());
+        assertThat(extractLongs(catsJson, "id")).doesNotContain(catBId);
+    }
+
+    @Test
+    void taskTypesCrudShouldEnforceSecurityValidationConflictsAndReferenceChecks() throws Exception {
+        UserEntity admin = persistUserWithRole(RoleCode.ADMIN, null);
+        UserEntity curator = persistUserWithRole(RoleCode.CURATOR, null);
+        Long eventId = insertTestEvent(admin.getId());
+        UserEntity eventCurator = persistUserWithRole(RoleCode.EVENT_CURATOR, eventId);
+        UserEntity student = persistUserWithRole(RoleCode.STUDENT, null);
+
+        String adminToken = jwtService.generateAccessToken(admin.getId(), admin.getEmail());
+        String curatorToken = jwtService.generateAccessToken(curator.getId(), curator.getEmail());
+        String eventCuratorToken = jwtService.generateAccessToken(eventCurator.getId(), eventCurator.getEmail());
+        String studentToken = jwtService.generateAccessToken(student.getId(), student.getEmail());
+
+        String createPayload = objectMapper.writeValueAsString(Map.of(
+                "code", "  workshop_test ",
+                "name", "  Воркшоп тест  ",
+                "description", "  Описание  "
+        ));
+        String updatePayload = objectMapper.writeValueAsString(Map.of(
+                "code", "workshop_upd",
+                "name", "Воркшоп обновлённый",
+                "description", "Новое описание"
+        ));
+
+        // 401 without token
+        mockMvc.perform(post("/api/v1/task-types")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createPayload))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/v1/task-types/{id}", 1L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/task-types/{id}", 1L))
+                .andExpect(status().isUnauthorized());
+
+        // 403 for STUDENT, CURATOR, EVENT_CURATOR
+        for (String token : List.of(studentToken, curatorToken, eventCuratorToken)) {
+            mockMvc.perform(post("/api/v1/task-types")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(createPayload))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(put("/api/v1/task-types/{id}", 1L)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(updatePayload))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(delete("/api/v1/task-types/{id}", 1L)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
+
+        // POST success -> 201 with uppercased code
+        MvcResult createdResult = mockMvc.perform(post("/api/v1/task-types")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("WORKSHOP_TEST"))
+                .andExpect(jsonPath("$.name").value("Воркшоп тест"))
+                .andExpect(jsonPath("$.description").value("Описание"))
+                .andReturn();
+        long ttAId = objectMapper.readTree(createdResult.getResponse().getContentAsString()).get("id").asLong();
+        long ttBId = createTaskType(adminToken, "tt_second", "Второй тип", null);
+
+        // POST duplicate code/name -> 409
+        mockMvc.perform(post("/api/v1/task-types")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "workshop_test",
+                                "name", "Уникальный"
+                        ))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/task-types")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "unique_tt",
+                                "name", "воркшоп тест"
+                        ))))
+                .andExpect(status().isConflict());
+
+        // POST invalid body -> 400
+        mockMvc.perform(post("/api/v1/task-types")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", " ",
+                                "name", "N".repeat(101),
+                                "description", "D".repeat(2001)
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.code").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.name").isNotEmpty())
+                .andExpect(jsonPath("$.validationErrors.description").isNotEmpty());
+
+        // PUT success -> 200
+        mockMvc.perform(put("/api/v1/task-types/{id}", ttAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(ttAId))
+                .andExpect(jsonPath("$.code").value("WORKSHOP_UPD"))
+                .andExpect(jsonPath("$.name").value("Воркшоп обновлённый"))
+                .andExpect(jsonPath("$.description").value("Новое описание"));
+
+        // PUT keeping own code/name -> 200
+        mockMvc.perform(put("/api/v1/task-types/{id}", ttAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "workshop_upd",
+                                "name", "Воркшоп обновлённый",
+                                "description", "   "
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value(nullValue()));
+
+        // PUT conflict with another task type -> 409
+        mockMvc.perform(put("/api/v1/task-types/{id}", ttAId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "tt_second",
+                                "name", "Новое имя"
+                        ))))
+                .andExpect(status().isConflict());
+
+        // PUT/DELETE non-existent -> 404
+        mockMvc.perform(put("/api/v1/task-types/{id}", 9999999L)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updatePayload))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/task-types/{id}", 9999999L)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+
+        // DELETE free task type -> 204
+        mockMvc.perform(delete("/api/v1/task-types/{id}", ttBId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+
+        // DELETE task type used in equipment_model_allowed_task_types -> 409
+        long catId = createCategory(adminToken, "tt_ref_cat", "Категория для TT", null);
+        long modelId = insertTestEquipmentModel("Model With TT", catId);
+        long ttUsedByModelId = createTaskType(adminToken, "tt_used_model", "Занят моделью", null);
+        jdbcTemplate.update(
+                "INSERT INTO equipment_model_allowed_task_types (model_id, task_type_id) VALUES (?, ?)",
+                modelId,
+                ttUsedByModelId
+        );
+        mockMvc.perform(delete("/api/v1/task-types/{id}", ttUsedByModelId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+
+        // DELETE task type used in requests -> 409
+        long ttUsedByRequestId = createTaskType(adminToken, "tt_used_req", "Занят заявкой", null);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        jdbcTemplate.update(
+                """
+                INSERT INTO requests (user_id, task_type_id, usage_location, usage_location_type, start_date, end_date, status, purpose)
+                VALUES (?, ?, 'Ауд. D401', 'UNIVERSITY_BUILDING', ?, ?, 'PENDING', 'Тест удаления типа задачи')
+                """,
+                student.getId(),
+                ttUsedByRequestId,
+                Timestamp.from(now.plus(2, ChronoUnit.DAYS)),
+                Timestamp.from(now.plus(3, ChronoUnit.DAYS))
+        );
+        mockMvc.perform(delete("/api/v1/task-types/{id}", ttUsedByRequestId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void storageLocationsShouldSupportCrudFilteringLikeEscapingValidationAnd404() throws Exception {
         UserEntity admin = persistUserWithRole(RoleCode.ADMIN, null);
         UserEntity curator = persistUserWithRole(RoleCode.CURATOR, null);
@@ -658,6 +965,51 @@ class ReferenceDataAndSettingsIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private long createCategory(String token, String code, String name, String description) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", code);
+        body.put("name", name);
+        body.put("description", description);
+        MvcResult result = mockMvc.perform(post("/api/v1/categories")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private long createTaskType(String token, String code, String name, String description) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", code);
+        body.put("name", name);
+        body.put("description", description);
+        MvcResult result = mockMvc.perform(post("/api/v1/task-types")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private long insertTestEquipmentModel(String name, long categoryId) {
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO equipment_models (name, category_id) VALUES (?, ?) RETURNING id",
+                Long.class,
+                name + " " + UUID.randomUUID().toString().substring(0, 6),
+                categoryId
+        );
+    }
+
+    private static List<Long> extractLongs(JsonNode arrayNode, String fieldName) {
+        List<Long> values = new ArrayList<>();
+        for (JsonNode node : arrayNode) {
+            values.add(node.get(fieldName).asLong());
+        }
+        return values;
     }
 
     private UserEntity persistUserWithRole(RoleCode roleCode, Long eventId) {
