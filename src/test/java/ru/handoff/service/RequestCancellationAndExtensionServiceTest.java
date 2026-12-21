@@ -39,6 +39,7 @@ import ru.handoff.repository.RequestExtensionRepository;
 import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.RequestRepository;
+import ru.handoff.repository.RequestStatusHistoryRepository;
 import ru.handoff.repository.ReturnIssueRepository;
 import ru.handoff.repository.UserRepository;
 import ru.handoff.security.ActiveRoleGrant;
@@ -92,6 +93,10 @@ class RequestCancellationAndExtensionServiceTest {
     @Mock
     private ReturnIssueRepository returnIssueRepository;
     @Mock
+    private RequestStatusHistoryRepository requestStatusHistoryRepository;
+    @Mock
+    private RequestStatusHistoryService requestStatusHistoryService;
+    @Mock
     private EquipmentUnitRepository equipmentUnitRepository;
 
     private RequestCancellationAndExtensionService service;
@@ -103,6 +108,7 @@ class RequestCancellationAndExtensionServiceTest {
                 requestItemUnitRepository,
                 requestExtensionRepository,
                 returnIssueRepository,
+                requestStatusHistoryRepository,
                 equipmentUnitRepository,
                 availabilityService
         );
@@ -114,6 +120,7 @@ class RequestCancellationAndExtensionServiceTest {
                 equipmentUnitRepository,
                 availabilityService,
                 notificationDispatchService,
+                requestStatusHistoryService,
                 assembler,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
@@ -128,6 +135,7 @@ class RequestCancellationAndExtensionServiceTest {
                 availabilityService,
                 notificationDispatchService,
                 reviewService,
+                requestStatusHistoryService,
                 assembler,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );

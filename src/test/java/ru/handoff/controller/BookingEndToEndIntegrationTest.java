@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -272,8 +273,9 @@ class BookingEndToEndIntegrationTest {
                                 "resolutionNotes", "Студент вернул пульт"
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("DISPUTE"))
-                .andExpect(jsonPath("$.returnIssues[0].isResolved").value(true));
+                .andExpect(jsonPath("$.status").value("RETURNED"))
+                .andExpect(jsonPath("$.returnIssues[0].isResolved").value(true))
+                .andExpect(jsonPath("$.statusHistory[?(@.fromStatus=='DISPUTE' && @.toStatus=='RETURNED')]", hasSize(1)));
     }
 
     @Test

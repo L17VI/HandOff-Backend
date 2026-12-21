@@ -197,7 +197,7 @@ class RequestHandoverIntegrationTest {
     }
 
     @Test
-    void verifyReturnWithDefectAndAdminResolutionShouldPersistJsonbAndKeepDisputeStatus() throws Exception {
+    void verifyReturnWithDefectAndAdminResolutionShouldPersistJsonbAndAutoReturn() throws Exception {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
         UserEntity admin = persistUser(true, true);
@@ -260,16 +260,17 @@ class RequestHandoverIntegrationTest {
         ReturnIssueEntity savedIssue = returnIssueRepository.findByIdAndRequestId(issueId, returnedReq.getId()).orElseThrow();
         assertThat(savedIssue.getPhotoUrls()).containsExactly("https://cdn.example.com/cable.jpg", "issues/box.png");
 
-        // Resolve by ADMIN -> keeps DISPUTE status
+        // Resolve by ADMIN -> sole issue resolved, auto-transitions DISPUTE -> RETURNED
         mockMvc.perform(patch("/api/v1/requests/{id}/issues/{issueId}", returnedReq.getId(), issueId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isResolved\":true,\"resolutionNotes\":\"Студент возместил кабель\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("DISPUTE"))
+                .andExpect(jsonPath("$.status").value("RETURNED"))
                 .andExpect(jsonPath("$.returnIssues", hasSize(1)))
                 .andExpect(jsonPath("$.returnIssues[0].isResolved").value(true))
-                .andExpect(jsonPath("$.returnIssues[0].resolutionNotes").value("Студент возместил кабель"));
+                .andExpect(jsonPath("$.returnIssues[0].resolutionNotes").value("Студент возместил кабель"))
+                .andExpect(jsonPath("$.statusHistory[?(@.fromStatus=='DISPUTE' && @.toStatus=='RETURNED')]", hasSize(1)));
     }
 
     @Test

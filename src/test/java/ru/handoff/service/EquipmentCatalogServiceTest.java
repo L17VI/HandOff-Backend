@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import ru.handoff.dto.EquipmentModelDetailDto;
+import ru.handoff.dto.ModelAvailabilityCalendarDto;
 import ru.handoff.dto.ModelRecommendationDto;
 import ru.handoff.entity.BookingSettingEntity;
 import ru.handoff.entity.ConditionStatus;
@@ -18,6 +19,7 @@ import ru.handoff.entity.EquipmentRecommendationEntity;
 import ru.handoff.entity.EquipmentUnitEntity;
 import ru.handoff.entity.OwnerInfo;
 import ru.handoff.entity.RecommendationSourceType;
+import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.RoleCode;
 import ru.handoff.entity.SettingValueType;
 import ru.handoff.entity.StorageLocationEntity;
@@ -31,10 +33,12 @@ import ru.handoff.repository.BookingSettingRepository;
 import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentRecommendationRepository;
 import ru.handoff.repository.EquipmentUnitRepository;
+import ru.handoff.repository.UnitOccupancyInterval;
 import ru.handoff.security.ActiveRoleGrant;
 import ru.handoff.security.AuthenticatedUserPrincipal;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -383,5 +387,87 @@ class EquipmentCatalogServiceTest {
         entity.setSettingValue(value);
         entity.setValueType(SettingValueType.INT);
         return entity;
+    }
+
+    @Test
+    void getModelAvailabilityShouldValidateInputEnforce90DayCapAndComputeDailyCounts() {
+        assertThatThrownBy(() -> service.getModelAvailability(0L, "2026-12-01", "2026-12-02"))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelAvailability(1L, "", "2026-12-02"))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelAvailability(1L, "not-a-date", "2026-12-02"))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelAvailability(1L, "2026-12-05", "2026-12-02"))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getModelAvailability(1L, "2026-01-01", "2026-04-01"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("90 days");
+
+        when(equipmentModelRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.getModelAvailability(999L, "2026-12-01", "2026-12-03"))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        EquipmentModelEntity model = new EquipmentModelEntity();
+        model.setId(10L);
+        model.setName("Projector");
+        model.setBookingBlocked(false);
+        model.setArchived(false);
+
+        StorageLocationEntity loc = location(1L, StorageLocationType.AUDITORIUM, "D", "D734", null, "Box 1");
+        EquipmentUnitEntity u1 = unit(101L, model, OwnerInfo.UNIVERSITY, loc);
+        EquipmentUnitEntity u2 = unit(102L, model, OwnerInfo.UNIVERSITY, loc);
+
+        when(equipmentModelRepository.findById(10L)).thenReturn(Optional.of(model));
+        when(equipmentUnitRepository.findWorkingUnblockedWithLocationByModelIds(List.of(10L)))
+                .thenReturn(List.of(u1, u2));
+        when(equipmentUnitRepository.findOccupiedUnitIntervals(
+                eq(List.of(101L, 102L)),
+                eq(List.of(RequestStatus.APPROVED, RequestStatus.ISSUED, RequestStatus.OVERDUE, RequestStatus.DISPUTE)),
+                eq(Instant.parse("2026-12-01T00:00:00Z")),
+                eq(Instant.parse("2026-12-04T00:00:00Z"))
+        )).thenReturn(List.of(
+                new UnitOccupancyInterval(101L, Instant.parse("2026-12-01T09:00:00Z"), Instant.parse("2026-12-02T18:00:00Z")),
+                new UnitOccupancyInterval(101L, Instant.parse("2026-12-02T08:00:00Z"), Instant.parse("2026-12-02T20:00:00Z")),
+                new UnitOccupancyInterval(102L, Instant.parse("2026-12-02T00:00:00Z"), Instant.parse("2026-12-03T00:00:00Z"))
+        ));
+
+        ModelAvailabilityCalendarDto calendar =
+                service.getModelAvailability(10L, "2026-12-01", "2026-12-03");
+        assertThat(calendar.modelId()).isEqualTo(10L);
+        assertThat(calendar.from()).isEqualTo(LocalDate.of(2026, 12, 1));
+        assertThat(calendar.to()).isEqualTo(LocalDate.of(2026, 12, 3));
+        assertThat(calendar.totalWorkingUnits()).isEqualTo(2);
+        assertThat(calendar.isBookingBlocked()).isFalse();
+        assertThat(calendar.isArchived()).isFalse();
+        assertThat(calendar.days()).hasSize(3);
+        assertThat(calendar.days().get(0).occupiedUnits()).isEqualTo(1);
+        assertThat(calendar.days().get(0).availableUnits()).isEqualTo(1);
+        assertThat(calendar.days().get(1).occupiedUnits()).isEqualTo(2);
+        assertThat(calendar.days().get(1).availableUnits()).isEqualTo(0);
+        assertThat(calendar.days().get(2).occupiedUnits()).isEqualTo(0);
+        assertThat(calendar.days().get(2).availableUnits()).isEqualTo(2);
+    }
+
+    @Test
+    void getModelAvailabilityShouldReturnZeroAvailableForBlockedOrArchivedModel() {
+        EquipmentModelEntity blocked = new EquipmentModelEntity();
+        blocked.setId(11L);
+        blocked.setBookingBlocked(true);
+        blocked.setArchived(false);
+
+        StorageLocationEntity loc = location(1L, StorageLocationType.AUDITORIUM, "D", "D734", null, "Box 1");
+        when(equipmentModelRepository.findById(11L)).thenReturn(Optional.of(blocked));
+        when(equipmentUnitRepository.findWorkingUnblockedWithLocationByModelIds(List.of(11L)))
+                .thenReturn(List.of(unit(101L, blocked, OwnerInfo.UNIVERSITY, loc)));
+
+        ModelAvailabilityCalendarDto dto =
+                service.getModelAvailability(11L, "2026-12-01", "2026-12-02");
+        assertThat(dto.isBookingBlocked()).isTrue();
+        assertThat(dto.isArchived()).isFalse();
+        assertThat(dto.days()).allSatisfy(day -> {
+            assertThat(day.totalUnits()).isEqualTo(1);
+            assertThat(day.occupiedUnits()).isZero();
+            assertThat(day.availableUnits()).isZero();
+        });
     }
 }

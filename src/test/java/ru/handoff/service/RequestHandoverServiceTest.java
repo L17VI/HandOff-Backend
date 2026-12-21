@@ -37,6 +37,7 @@ import ru.handoff.repository.RequestExtensionRepository;
 import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.RequestRepository;
+import ru.handoff.repository.RequestStatusHistoryRepository;
 import ru.handoff.repository.ReturnIssueRepository;
 import ru.handoff.repository.UserRepository;
 import ru.handoff.security.ActiveRoleGrant;
@@ -76,6 +77,10 @@ class RequestHandoverServiceTest {
     @Mock
     private ReturnIssueRepository returnIssueRepository;
     @Mock
+    private RequestStatusHistoryRepository requestStatusHistoryRepository;
+    @Mock
+    private RequestStatusHistoryService requestStatusHistoryService;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private RequestExtensionRepository requestExtensionRepository;
@@ -92,6 +97,15 @@ class RequestHandoverServiceTest {
 
     @BeforeEach
     void setUp() {
+        RequestDetailAssembler assembler = new RequestDetailAssembler(
+                requestItemRepository,
+                requestItemUnitRepository,
+                requestExtensionRepository,
+                returnIssueRepository,
+                requestStatusHistoryRepository,
+                equipmentUnitRepository,
+                availabilityService
+        );
         RequestReviewService reviewService = new RequestReviewService(
                 requestRepository,
                 requestItemRepository,
@@ -100,23 +114,9 @@ class RequestHandoverServiceTest {
                 equipmentUnitRepository,
                 availabilityService,
                 notificationDispatchService,
-                new RequestDetailAssembler(
-                        requestItemRepository,
-                        requestItemUnitRepository,
-                        requestExtensionRepository,
-                        returnIssueRepository,
-                        equipmentUnitRepository,
-                        availabilityService
-                ),
+                requestStatusHistoryService,
+                assembler,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
-        );
-        RequestDetailAssembler assembler = new RequestDetailAssembler(
-                requestItemRepository,
-                requestItemUnitRepository,
-                requestExtensionRepository,
-                returnIssueRepository,
-                equipmentUnitRepository,
-                availabilityService
         );
         service = new RequestHandoverService(
                 requestRepository,
@@ -124,6 +124,7 @@ class RequestHandoverServiceTest {
                 returnIssueRepository,
                 userRepository,
                 reviewService,
+                requestStatusHistoryService,
                 assembler,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
@@ -373,7 +374,7 @@ class RequestHandoverServiceTest {
     }
 
     @Test
-    void resolveReturnIssueShouldRequireAdminProtectAgainstIdorAndKeepDisputeStatus() {
+    void resolveReturnIssueShouldRequireAdminProtectAgainstIdorAndAutoTransitionDisputeAndReturned() {
         AuthenticatedUserPrincipal admin = principal(1L, RoleCode.ADMIN, null);
         AuthenticatedUserPrincipal curator = principal(8L, RoleCode.CURATOR, null);
         AuthenticatedUserPrincipal student = principal(7L, RoleCode.STUDENT, null);
@@ -396,6 +397,7 @@ class RequestHandoverServiceTest {
 
         RequestEntity disputeReq = buildRequest(104L, 7L, 3L, RequestStatus.DISPUTE, START_DATE);
         when(requestRepository.findWithDetailsById(104L)).thenReturn(Optional.of(disputeReq));
+        when(requestRepository.findStatusById(104L)).thenReturn(Optional.of(RequestStatus.DISPUTE));
         when(returnIssueRepository.findByIdAndRequestId(999L, 104L)).thenReturn(Optional.empty());
 
         // IDOR: issue from another request -> 404
@@ -403,27 +405,57 @@ class RequestHandoverServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(returnIssueRepository, never()).saveAndFlush(any());
 
-        ReturnIssueEntity issue = new ReturnIssueEntity();
-        issue.setId(55L);
-        issue.setRequest(disputeReq);
-        issue.setUnit(buildUnit(31L));
-        issue.setReportedByUser(buildUser(8L));
-        issue.setIssueType(ReturnIssueType.MISSING_PART);
-        issue.setDescription("Нет кабеля");
-        issue.setResolved(false);
-        issue.setCreatedAt(FIXED_NOW);
+        ReturnIssueEntity issue1 = new ReturnIssueEntity();
+        issue1.setId(55L);
+        issue1.setRequest(disputeReq);
+        issue1.setUnit(buildUnit(31L));
+        issue1.setReportedByUser(buildUser(8L));
+        issue1.setIssueType(ReturnIssueType.MISSING_PART);
+        issue1.setDescription("Нет кабеля");
+        issue1.setResolved(false);
+        issue1.setCreatedAt(FIXED_NOW);
 
-        when(returnIssueRepository.findByIdAndRequestId(55L, 104L)).thenReturn(Optional.of(issue));
-        when(returnIssueRepository.saveAndFlush(issue)).thenReturn(issue);
-        when(returnIssueRepository.findByRequestIdInOrderByIdAsc(List.of(104L))).thenReturn(List.of(issue));
+        ReturnIssueEntity issue2 = new ReturnIssueEntity();
+        issue2.setId(56L);
+        issue2.setRequest(disputeReq);
+        issue2.setUnit(buildUnit(31L));
+        issue2.setReportedByUser(buildUser(8L));
+        issue2.setIssueType(ReturnIssueType.DAMAGE);
+        issue2.setDescription("Царапина");
+        issue2.setResolved(false);
+        issue2.setCreatedAt(FIXED_NOW);
 
-        RequestDetailDto result = service.resolveReturnIssue(104L, 55L, resolveBody, admin);
-        assertThat(result.status()).isEqualTo(RequestStatus.DISPUTE);
-        assertThat(issue.isResolved()).isTrue();
-        assertThat(issue.getResolutionNotes()).isEqualTo("Студент возместил кабель");
-        assertThat(result.returnIssues()).hasSize(1);
-        assertThat(result.returnIssues().getFirst().isResolved()).isTrue();
-        assertThat(result.returnIssues().getFirst().resolutionNotes()).isEqualTo("Студент возместил кабель");
+        when(returnIssueRepository.findByIdAndRequestId(55L, 104L)).thenReturn(Optional.of(issue1));
+        when(returnIssueRepository.findByIdAndRequestId(56L, 104L)).thenReturn(Optional.of(issue2));
+        when(returnIssueRepository.saveAndFlush(any(ReturnIssueEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(returnIssueRepository.findByRequestIdInOrderByIdAsc(List.of(104L))).thenReturn(List.of(issue1, issue2));
+        when(requestRepository.saveAndFlush(disputeReq)).thenReturn(disputeReq);
+
+        // Resolving 1st of 2 issues keeps DISPUTE status
+        when(returnIssueRepository.existsByRequestIdAndIsResolvedFalse(104L)).thenReturn(true);
+        RequestDetailDto partial = service.resolveReturnIssue(104L, 55L, resolveBody, admin);
+        assertThat(partial.status()).isEqualTo(RequestStatus.DISPUTE);
+        assertThat(issue1.isResolved()).isTrue();
+        assertThat(issue1.getResolutionNotes()).isEqualTo("Студент возместил кабель");
+        verify(requestStatusHistoryService, never()).recordTransition(
+                any(), any(), any(), any(), any(), any());
+
+        // Resolving 2nd (last) issue auto-transitions DISPUTE -> RETURNED
+        when(returnIssueRepository.existsByRequestIdAndIsResolvedFalse(104L)).thenReturn(false);
+        RequestDetailDto autoReturned = service.resolveReturnIssue(
+                104L, 56L, new ResolveReturnIssueRequest(true, "Царапина устранена"), admin);
+        assertThat(autoReturned.status()).isEqualTo(RequestStatus.RETURNED);
+        verify(requestStatusHistoryService).recordTransition(
+                disputeReq, RequestStatus.DISPUTE, RequestStatus.RETURNED, admin.id(), "Царапина устранена", FIXED_NOW);
+
+        // Reopening issue on RETURNED auto-transitions RETURNED -> DISPUTE
+        when(requestRepository.findStatusById(104L)).thenReturn(Optional.of(RequestStatus.RETURNED));
+        when(returnIssueRepository.existsByRequestIdAndIsResolvedFalse(104L)).thenReturn(true);
+        RequestDetailDto reopened = service.resolveReturnIssue(
+                104L, 56L, new ResolveReturnIssueRequest(false, "Переоткрыт спор"), admin);
+        assertThat(reopened.status()).isEqualTo(RequestStatus.DISPUTE);
+        verify(requestStatusHistoryService).recordTransition(
+                disputeReq, RequestStatus.RETURNED, RequestStatus.DISPUTE, admin.id(), "Переоткрыт спор", FIXED_NOW);
     }
 
     private static RequestEntity buildRequest(
