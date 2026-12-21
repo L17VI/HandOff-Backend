@@ -1,8 +1,11 @@
 package ru.handoff.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.handoff.entity.StorageLocationEntity;
 import ru.handoff.entity.StorageLocationType;
 
+import java.time.Instant;
 import java.util.Objects;
 
 /**
@@ -15,7 +18,11 @@ public record StorageLocationDto(
         String room,
         String sector,
         String boxNumber,
-        String notes
+        String notes,
+        @JsonProperty("isArchived")
+        boolean isArchived,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
+        Instant archivedAt
 ) {
 
     public static StorageLocationDto from(StorageLocationEntity entity) {
@@ -27,7 +34,9 @@ public record StorageLocationDto(
                 entity.getRoom(),
                 entity.getSector(),
                 entity.getBoxNumber(),
-                entity.getNotes()
+                entity.getNotes(),
+                entity.isArchived(),
+                entity.getArchivedAt()
         );
     }
 }

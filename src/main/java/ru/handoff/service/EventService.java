@@ -1,6 +1,7 @@
 package ru.handoff.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -9,11 +10,15 @@ import ru.handoff.dto.EventDto;
 import ru.handoff.dto.EventRequest;
 import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.EventType;
+import ru.handoff.entity.RoleCode;
 import ru.handoff.exception.BadRequestException;
+import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.repository.EventRepository;
 import ru.handoff.repository.EventSpecifications;
+import ru.handoff.repository.RequestRepository;
+import ru.handoff.security.AuthenticatedUserPrincipal;
 
 import java.time.Instant;
 import java.util.List;
@@ -34,15 +39,28 @@ public class EventService {
     );
 
     private final EventRepository eventRepository;
+    private final RequestRepository requestRepository;
 
     @Transactional(readOnly = true)
-    public List<EventDto> getEvents(String rawDateFrom, String rawDateTo, EventType eventType) {
+    public List<EventDto> getEvents(
+            String rawDateFrom,
+            String rawDateTo,
+            EventType eventType,
+            boolean includeArchived,
+            AuthenticatedUserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
         Instant dateFrom = DateTimeInputParser.parseOptionalRangeStart(rawDateFrom, "dateFrom");
         Instant dateTo = DateTimeInputParser.parseOptionalRangeEnd(rawDateTo, "dateTo");
         if (dateFrom != null && dateTo != null && dateTo.isBefore(dateFrom)) {
             throw new BadRequestException("dateTo must not be before dateFrom");
         }
-        Specification<EventEntity> spec = EventSpecifications.withFilters(dateFrom, dateTo, eventType);
+        boolean effectiveIncludeArchived = includeArchived
+                && (principal.hasRole(RoleCode.ADMIN) || principal.hasRole(RoleCode.CURATOR));
+        Specification<EventEntity> spec = EventSpecifications.withFilters(
+                dateFrom, dateTo, eventType, effectiveIncludeArchived);
         return eventRepository.findAll(spec, ORDER_BY_START_DATE_AND_ID_ASC).stream()
                 .map(EventDto::from)
                 .toList();
@@ -78,6 +96,50 @@ public class EventService {
                 .orElseThrow(() -> new ResourceNotFoundException("Event with id " + id + " was not found"));
         applyRequest(entity, request);
         return EventDto.from(eventRepository.save(entity));
+    }
+
+    @Transactional
+    public EventDto archiveEvent(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EventEntity entity = eventRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Event with id " + id + " was not found"));
+        if (entity.isArchived()) {
+            return EventDto.from(entity);
+        }
+        entity.setArchived(true);
+        entity.setArchivedAt(Instant.now());
+        return EventDto.from(eventRepository.saveAndFlush(entity));
+    }
+
+    @Transactional
+    public EventDto unarchiveEvent(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EventEntity entity = eventRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Event with id " + id + " was not found"));
+        if (!entity.isArchived()) {
+            return EventDto.from(entity);
+        }
+        entity.setArchived(false);
+        entity.setArchivedAt(null);
+        return EventDto.from(eventRepository.saveAndFlush(entity));
+    }
+
+    @Transactional
+    public void deleteEvent(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EventEntity entity = eventRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Event with id " + id + " was not found"));
+        if (requestRepository.existsByEventId(id)) {
+            throw new ConflictException(
+                    "Event with id " + id + " is referenced by requests and cannot be deleted; archive it instead");
+        }
+        try {
+            eventRepository.delete(entity);
+            eventRepository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException(
+                    "Event with id " + id + " is referenced by other records and cannot be deleted; archive it instead");
+        }
     }
 
     private static void applyRequest(EventEntity entity, EventRequest request) {

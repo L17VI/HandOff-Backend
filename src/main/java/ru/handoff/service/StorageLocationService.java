@@ -10,10 +10,13 @@ import ru.handoff.dto.StorageLocationRequest;
 import ru.handoff.entity.StorageLocationEntity;
 import ru.handoff.entity.StorageLocationType;
 import ru.handoff.exception.BadRequestException;
+import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
+import ru.handoff.repository.EquipmentUnitRepository;
 import ru.handoff.repository.StorageLocationRepository;
 import ru.handoff.repository.StorageLocationSpecifications;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -27,15 +30,17 @@ public class StorageLocationService {
     private static final Sort ORDER_BY_ID_ASC = Sort.by(Sort.Direction.ASC, "id");
 
     private final StorageLocationRepository storageLocationRepository;
+    private final EquipmentUnitRepository equipmentUnitRepository;
 
     @Transactional(readOnly = true)
     public List<StorageLocationDto> getStorageLocations(
             StorageLocationType locationType,
             String building,
-            String room
+            String room,
+            boolean includeArchived
     ) {
         Specification<StorageLocationEntity> spec =
-                StorageLocationSpecifications.withFilters(locationType, building, room);
+                StorageLocationSpecifications.withFilters(locationType, building, room, includeArchived);
         return storageLocationRepository.findAll(spec, ORDER_BY_ID_ASC).stream()
                 .map(StorageLocationDto::from)
                 .toList();
@@ -57,6 +62,36 @@ public class StorageLocationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Storage location with id " + id + " was not found"));
         applyRequest(entity, request);
         return StorageLocationDto.from(storageLocationRepository.save(entity));
+    }
+
+    @Transactional
+    public StorageLocationDto archiveStorageLocation(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        StorageLocationEntity entity = storageLocationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Storage location with id " + id + " was not found"));
+        if (entity.isArchived()) {
+            return StorageLocationDto.from(entity);
+        }
+        if (equipmentUnitRepository.existsByStorageLocationIdAndIsArchivedFalse(id)) {
+            throw new ConflictException(
+                    "Storage location with id " + id + " cannot be archived while it has non-archived equipment units");
+        }
+        entity.setArchived(true);
+        entity.setArchivedAt(Instant.now());
+        return StorageLocationDto.from(storageLocationRepository.saveAndFlush(entity));
+    }
+
+    @Transactional
+    public StorageLocationDto unarchiveStorageLocation(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        StorageLocationEntity entity = storageLocationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Storage location with id " + id + " was not found"));
+        if (!entity.isArchived()) {
+            return StorageLocationDto.from(entity);
+        }
+        entity.setArchived(false);
+        entity.setArchivedAt(null);
+        return StorageLocationDto.from(storageLocationRepository.saveAndFlush(entity));
     }
 
     private static void applyRequest(StorageLocationEntity entity, StorageLocationRequest request) {

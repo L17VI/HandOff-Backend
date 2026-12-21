@@ -28,7 +28,11 @@ public record EquipmentUnitDto(
         boolean isBookingBlocked,
         String blockReason,
         @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
-        Instant createdAt
+        Instant createdAt,
+        @JsonProperty("isArchived")
+        boolean isArchived,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
+        Instant archivedAt
 ) {
 
     public static EquipmentUnitDto from(EquipmentUnitEntity entity) {
@@ -48,7 +52,9 @@ public record EquipmentUnitDto(
                 StorageLocationDto.from(entity.getStorageLocation()),
                 entity.isBookingBlocked(),
                 entity.getBlockReason(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.isArchived(),
+                entity.getArchivedAt()
         );
     }
 }

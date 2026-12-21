@@ -14,6 +14,7 @@ import ru.handoff.dto.CreateUserRequest;
 import ru.handoff.dto.UpdateUserRequest;
 import ru.handoff.dto.UserManagementDto;
 import ru.handoff.dto.UserRoleAssignmentDto;
+import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.RoleCode;
 import ru.handoff.entity.RoleEntity;
 import ru.handoff.entity.UserEntity;
@@ -210,10 +211,18 @@ class UserManagementServiceTest {
                 "u@handoff.local", validPassword, "Name", null, false, RoleCode.EVENT_CURATOR, 10L, FIXED_NOW.toString()
         ), 1L)).isInstanceOf(BadRequestException.class);
 
-        when(eventRepository.existsById(999L)).thenReturn(false);
+        when(eventRepository.findById(999L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.createUser(new CreateUserRequest(
                 "u@handoff.local", validPassword, "Name", null, false, RoleCode.EVENT_CURATOR, 999L, "2026-12-10T00:00:00Z"
         ), 1L)).isInstanceOf(ResourceNotFoundException.class);
+
+        EventEntity archivedEvent = new EventEntity();
+        archivedEvent.setId(998L);
+        archivedEvent.setArchived(true);
+        when(eventRepository.findById(998L)).thenReturn(Optional.of(archivedEvent));
+        assertThatThrownBy(() -> service.createUser(new CreateUserRequest(
+                "u@handoff.local", validPassword, "Name", null, false, RoleCode.EVENT_CURATOR, 998L, "2026-12-10T00:00:00Z"
+        ), 1L)).isInstanceOf(ConflictException.class);
 
         // Global role rejects eventId
         assertThatThrownBy(() -> service.createUser(new CreateUserRequest(
@@ -263,8 +272,11 @@ class UserManagementServiceTest {
         RoleEntity curatorRole = buildRole(2L, RoleCode.CURATOR);
         RoleEntity eventCuratorRole = buildRole(3L, RoleCode.EVENT_CURATOR);
 
+        EventEntity activeEvent = new EventEntity();
+        activeEvent.setId(50L);
+        activeEvent.setArchived(false);
         when(userRepository.findById(2L)).thenReturn(Optional.of(target));
-        when(eventRepository.existsById(50L)).thenReturn(true);
+        when(eventRepository.findById(50L)).thenReturn(Optional.of(activeEvent));
         when(userRoleRepository.existsOverlappingRoleAssignment(
                 eq(2L), eq(RoleCode.EVENT_CURATOR), eq(50L), eq(FIXED_NOW), any()))
                 .thenReturn(false);

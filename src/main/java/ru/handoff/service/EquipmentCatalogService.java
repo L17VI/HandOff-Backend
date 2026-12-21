@@ -65,6 +65,7 @@ public class EquipmentCatalogService {
             String rawEndDate,
             String search,
             boolean includeBlocked,
+            boolean includeArchived,
             AuthenticatedUserPrincipal principal
     ) {
         if (principal == null) {
@@ -80,12 +81,15 @@ public class EquipmentCatalogService {
             throw new BadRequestException("taskTypeId must be a positive number");
         }
 
+        boolean effectiveIncludeArchived = includeArchived
+                && (principal.hasRole(RoleCode.ADMIN) || principal.hasRole(RoleCode.CURATOR));
+
         Optional<TimeRange> availabilityWindow = availabilityService.parseOptionalAvailabilityWindow(
                 rawStartDate, rawEndDate, "startDate", "endDate");
         String normalizedSearch = TextNormalizer.normalizeOptional(search);
 
         Specification<EquipmentModelEntity> spec = EquipmentModelSpecifications.withFilters(
-                categoryId, taskTypeId, normalizedSearch, includeBlocked);
+                categoryId, taskTypeId, normalizedSearch, includeBlocked, effectiveIncludeArchived);
         List<EquipmentModelEntity> models = equipmentModelRepository.findAll(spec, ORDER_BY_ID_ASC);
         if (models.isEmpty()) {
             return List.of();
@@ -127,7 +131,7 @@ public class EquipmentCatalogService {
                 .collect(Collectors.groupingBy(unit -> unit.getModel().getId()));
 
         boolean hasUnblockedModelWithUnits = !workingUnits.isEmpty()
-                && models.stream().anyMatch(model -> !model.isBookingBlocked());
+                && models.stream().anyMatch(model -> !model.isBookingBlocked() && !model.isArchived());
         Set<Long> occupiedUnitIds = availabilityWindow != null && hasUnblockedModelWithUnits
                 ? availabilityService.findOccupiedUnitIds(availabilityWindow.start(), availabilityWindow.end())
                 : Set.of();
@@ -176,11 +180,11 @@ public class EquipmentCatalogService {
             }
         }
         boolean allWorkingUnitsExternal = totalWorkingUnits > 0 && nonExternalWorkingUnitsCount == 0;
-        boolean bookable = !model.isBookingBlocked() && nonExternalWorkingUnitsCount > 0;
+        boolean bookable = !model.isBookingBlocked() && !model.isArchived() && nonExternalWorkingUnitsCount > 0;
         String availabilityNote = allWorkingUnitsExternal ? EXTERNAL_AVAILABILITY_NOTE : null;
 
         int availableUnitsCount;
-        if (model.isBookingBlocked()) {
+        if (model.isBookingBlocked() || model.isArchived()) {
             availableUnitsCount = 0;
         } else if (hasAvailabilityWindow) {
             availableUnitsCount = (int) workingUnits.stream()

@@ -51,11 +51,14 @@ public interface EquipmentUnitRepository
             WHERE u.model.id IN :modelIds
               AND u.conditionStatus = ru.handoff.entity.ConditionStatus.WORKING
               AND u.isBookingBlocked = false
+              AND u.isArchived = false
             ORDER BY u.id ASC
             """)
     List<EquipmentUnitEntity> findWorkingUnblockedWithLocationByModelIds(
             @Param("modelIds") Collection<Long> modelIds
     );
+
+    boolean existsByStorageLocationIdAndIsArchivedFalse(Long storageLocationId);
 
     boolean existsByInventoryNumberIgnoreCase(String inventoryNumber);
 

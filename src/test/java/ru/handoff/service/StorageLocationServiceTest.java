@@ -13,6 +13,7 @@ import ru.handoff.entity.StorageLocationEntity;
 import ru.handoff.entity.StorageLocationType;
 import ru.handoff.exception.BadRequestException;
 import ru.handoff.exception.ResourceNotFoundException;
+import ru.handoff.repository.EquipmentUnitRepository;
 import ru.handoff.repository.StorageLocationRepository;
 
 import java.util.List;
@@ -31,11 +32,14 @@ class StorageLocationServiceTest {
     @Mock
     private StorageLocationRepository storageLocationRepository;
 
+    @Mock
+    private EquipmentUnitRepository equipmentUnitRepository;
+
     private StorageLocationService service;
 
     @BeforeEach
     void setUp() {
-        service = new StorageLocationService(storageLocationRepository);
+        service = new StorageLocationService(storageLocationRepository, equipmentUnitRepository);
     }
 
     @Test
@@ -51,7 +55,7 @@ class StorageLocationServiceTest {
                 .thenReturn(List.of(entity));
 
         List<StorageLocationDto> result = service.getStorageLocations(
-                StorageLocationType.AUDITORIUM, "Корпус", "D401");
+                StorageLocationType.AUDITORIUM, "Корпус", "D401", false);
 
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().room()).isEqualTo("D401");

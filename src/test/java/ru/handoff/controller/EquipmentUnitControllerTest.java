@@ -128,7 +128,7 @@ class EquipmentUnitControllerTest {
     @WithMockUser(roles = "CURATOR")
     void curatorShouldReadUnitsAndBeForbiddenFromWriting() throws Exception {
         when(equipmentUnitService.getEquipmentUnits(
-                12L, ConditionStatus.WORKING, OwnerInfo.UNIVERSITY, 3L, "2026-12-10", "2026-12-11"))
+                12L, ConditionStatus.WORKING, OwnerInfo.UNIVERSITY, 3L, "2026-12-10", "2026-12-11", false))
                 .thenReturn(List.of(sampleDto(31L, false, null)));
 
         MvcResult result = mockMvc.perform(get("/api/v1/equipment-units")
@@ -166,7 +166,7 @@ class EquipmentUnitControllerTest {
     @Test
     @WithMockUser(roles = "EVENT_CURATOR")
     void eventCuratorShouldReadUnitsAndBeForbiddenFromWriting() throws Exception {
-        when(equipmentUnitService.getEquipmentUnits(null, null, null, null, null, null))
+        when(equipmentUnitService.getEquipmentUnits(null, null, null, null, null, null, false))
                 .thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/equipment-units"))
@@ -300,11 +300,15 @@ class EquipmentUnitControllerTest {
                         "D401",
                         "Сектор B",
                         "Коробка 4",
+                        null,
+                        false,
                         null
                 ),
                 blocked,
                 blockReason,
-                Instant.parse("2026-12-12T10:00:00Z")
+                Instant.parse("2026-12-12T10:00:00Z"),
+                false,
+                null
         );
     }
 }

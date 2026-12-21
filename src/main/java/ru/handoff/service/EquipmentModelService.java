@@ -8,15 +8,19 @@ import ru.handoff.dto.EquipmentModelDto;
 import ru.handoff.dto.UpdateEquipmentModelRequest;
 import ru.handoff.entity.EquipmentCategoryEntity;
 import ru.handoff.entity.EquipmentModelEntity;
+import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.TaskTypeEntity;
 import ru.handoff.exception.BadRequestException;
+import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.repository.BookingSettingRepository;
 import ru.handoff.repository.EquipmentCategoryRepository;
 import ru.handoff.repository.EquipmentModelRepository;
+import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.TaskTypeRepository;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,11 +39,19 @@ public class EquipmentModelService {
     private static final int MAX_NAME_LENGTH = 255;
     private static final int MAX_BRAND_LENGTH = 100;
     private static final int MAX_MODEL_LENGTH = 150;
+    private static final List<RequestStatus> ACTIVE_MODEL_REQUEST_STATUSES = List.of(
+            RequestStatus.PENDING,
+            RequestStatus.APPROVED,
+            RequestStatus.ISSUED,
+            RequestStatus.OVERDUE,
+            RequestStatus.DISPUTE
+    );
 
     private final EquipmentModelRepository equipmentModelRepository;
     private final EquipmentCategoryRepository equipmentCategoryRepository;
     private final TaskTypeRepository taskTypeRepository;
     private final BookingSettingRepository bookingSettingRepository;
+    private final RequestItemRepository requestItemRepository;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -48,6 +60,7 @@ public class EquipmentModelService {
             EquipmentCategoryRepository equipmentCategoryRepository,
             TaskTypeRepository taskTypeRepository,
             BookingSettingRepository bookingSettingRepository,
+            RequestItemRepository requestItemRepository,
             ObjectMapper objectMapper
     ) {
         this.equipmentModelRepository = Objects.requireNonNull(
@@ -58,6 +71,8 @@ public class EquipmentModelService {
                 taskTypeRepository, "taskTypeRepository must not be null");
         this.bookingSettingRepository = Objects.requireNonNull(
                 bookingSettingRepository, "bookingSettingRepository must not be null");
+        this.requestItemRepository = Objects.requireNonNull(
+                requestItemRepository, "requestItemRepository must not be null");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
     }
 
@@ -105,6 +120,38 @@ public class EquipmentModelService {
         entity.setBookingBlocked(blocked);
         entity.setBlockReason(blockReason);
 
+        EquipmentModelEntity saved = equipmentModelRepository.saveAndFlush(entity);
+        return toDto(saved);
+    }
+
+    @Transactional
+    public EquipmentModelDto archiveEquipmentModel(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EquipmentModelEntity entity = equipmentModelRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Equipment model with id " + id + " was not found"));
+        if (entity.isArchived()) {
+            return toDto(entity);
+        }
+        if (requestItemRepository.existsByModelIdAndRequestStatusIn(id, ACTIVE_MODEL_REQUEST_STATUSES)) {
+            throw new ConflictException(
+                    "Equipment model with id " + id + " cannot be archived while it has active requests");
+        }
+        entity.setArchived(true);
+        entity.setArchivedAt(Instant.now());
+        EquipmentModelEntity saved = equipmentModelRepository.saveAndFlush(entity);
+        return toDto(saved);
+    }
+
+    @Transactional
+    public EquipmentModelDto unarchiveEquipmentModel(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EquipmentModelEntity entity = equipmentModelRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Equipment model with id " + id + " was not found"));
+        if (!entity.isArchived()) {
+            return toDto(entity);
+        }
+        entity.setArchived(false);
+        entity.setArchivedAt(null);
         EquipmentModelEntity saved = equipmentModelRepository.saveAndFlush(entity);
         return toDto(saved);
     }

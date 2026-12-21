@@ -55,13 +55,14 @@ public class EquipmentModelController {
             @RequestParam(required = false) String endDate,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "false") boolean includeBlocked,
+            @RequestParam(defaultValue = "false") boolean includeArchived,
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal
     ) {
         if (principal == null) {
             throw new UnauthorizedException("Authentication is required");
         }
         return equipmentCatalogService.getCatalog(
-                categoryId, taskTypeId, startDate, endDate, search, includeBlocked, principal);
+                categoryId, taskTypeId, startDate, endDate, search, includeBlocked, includeArchived, principal);
     }
 
     @GetMapping("/{id}")
@@ -100,5 +101,25 @@ public class EquipmentModelController {
             @Valid @RequestBody UpdateEquipmentModelRequest request
     ) {
         return equipmentModelService.updateEquipmentModel(id, request);
+    }
+
+    @PostMapping("/{id}/archive")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Архивировать модель оборудования",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EquipmentModelDto archiveEquipmentModel(@PathVariable Long id) {
+        return equipmentModelService.archiveEquipmentModel(id);
+    }
+
+    @PostMapping("/{id}/unarchive")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Разархивировать модель оборудования",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EquipmentModelDto unarchiveEquipmentModel(@PathVariable Long id) {
+        return equipmentModelService.unarchiveEquipmentModel(id);
     }
 }

@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,9 +48,14 @@ public class EventController {
     public List<EventDto> getEvents(
             @RequestParam(required = false) String dateFrom,
             @RequestParam(required = false) String dateTo,
-            @RequestParam(required = false) EventType eventType
+            @RequestParam(required = false) EventType eventType,
+            @RequestParam(defaultValue = "false") boolean includeArchived,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal
     ) {
-        return eventService.getEvents(dateFrom, dateTo, eventType);
+        if (principal == null) {
+            throw new UnauthorizedException("Authentication is required");
+        }
+        return eventService.getEvents(dateFrom, dateTo, eventType, includeArchived, principal);
     }
 
     @GetMapping("/{id}")
@@ -90,5 +96,36 @@ public class EventController {
             @Valid @RequestBody EventRequest request
     ) {
         return eventService.updateEvent(id, request);
+    }
+
+    @PostMapping("/{id}/archive")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR')")
+    @Operation(
+            summary = "Архивировать мероприятие",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EventDto archiveEvent(@PathVariable Long id) {
+        return eventService.archiveEvent(id);
+    }
+
+    @PostMapping("/{id}/unarchive")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CURATOR')")
+    @Operation(
+            summary = "Разархивировать мероприятие",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public EventDto unarchiveEvent(@PathVariable Long id) {
+        return eventService.unarchiveEvent(id);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(
+            summary = "Удалить мероприятие без связанных заявок",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public void deleteEvent(@PathVariable Long id) {
+        eventService.deleteEvent(id);
     }
 }

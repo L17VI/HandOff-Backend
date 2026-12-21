@@ -21,7 +21,8 @@ public final class StorageLocationSpecifications {
     public static Specification<StorageLocationEntity> withFilters(
             StorageLocationType locationType,
             String building,
-            String room
+            String room,
+            boolean includeArchived
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -30,6 +31,9 @@ public final class StorageLocationSpecifications {
             }
             addContainsFilter(predicates, cb, root.get("building"), building);
             addContainsFilter(predicates, cb, root.get("room"), room);
+            if (!includeArchived) {
+                predicates.add(cb.isFalse(root.get("isArchived")));
+            }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
     }

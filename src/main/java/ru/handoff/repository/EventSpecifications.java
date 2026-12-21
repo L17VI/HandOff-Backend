@@ -20,7 +20,8 @@ public final class EventSpecifications {
     public static Specification<EventEntity> withFilters(
             Instant dateFrom,
             Instant dateTo,
-            EventType eventType
+            EventType eventType,
+            boolean includeArchived
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -32,6 +33,9 @@ public final class EventSpecifications {
             }
             if (dateTo != null) {
                 predicates.add(cb.lessThanOrEqualTo(root.get("startDate"), dateTo));
+            }
+            if (!includeArchived) {
+                predicates.add(cb.isFalse(root.get("isArchived")));
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         };

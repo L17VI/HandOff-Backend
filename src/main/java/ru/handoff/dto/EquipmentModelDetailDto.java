@@ -1,8 +1,10 @@
 package ru.handoff.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import ru.handoff.entity.EquipmentModelEntity;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,7 +34,11 @@ public record EquipmentModelDetailDto(
         int totalWorkingUnits,
         int availableUnitsCount,
         List<String> storageSectors,
-        List<ModelRecommendationDto> recommendations
+        List<ModelRecommendationDto> recommendations,
+        @JsonProperty("isArchived")
+        boolean isArchived,
+        @JsonFormat(shape = JsonFormat.Shape.STRING, timezone = "UTC")
+        Instant archivedAt
 ) {
 
     public EquipmentModelDetailDto {
@@ -74,7 +80,9 @@ public record EquipmentModelDetailDto(
                 totalWorkingUnits,
                 availableUnitsCount,
                 storageSectors,
-                recommendations
+                recommendations,
+                entity.isArchived(),
+                entity.getArchivedAt()
         );
     }
 }

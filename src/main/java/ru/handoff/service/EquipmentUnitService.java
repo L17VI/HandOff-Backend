@@ -13,14 +13,17 @@ import ru.handoff.entity.ConditionStatus;
 import ru.handoff.entity.EquipmentModelEntity;
 import ru.handoff.entity.EquipmentUnitEntity;
 import ru.handoff.entity.OwnerInfo;
+import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.StorageLocationEntity;
 import ru.handoff.exception.BadRequestException;
 import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentUnitRepository;
+import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.StorageLocationRepository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -36,10 +39,17 @@ public class EquipmentUnitService {
     private static final int MAX_INVENTORY_NUMBER_LENGTH = 100;
     private static final int MAX_SERIAL_NUMBER_LENGTH = 150;
     private static final Sort ORDER_BY_ID_ASC = Sort.by(Sort.Direction.ASC, "id");
+    private static final List<RequestStatus> ACTIVE_UNIT_REQUEST_STATUSES = List.of(
+            RequestStatus.APPROVED,
+            RequestStatus.ISSUED,
+            RequestStatus.OVERDUE,
+            RequestStatus.DISPUTE
+    );
 
     private final EquipmentUnitRepository equipmentUnitRepository;
     private final EquipmentModelRepository equipmentModelRepository;
     private final StorageLocationRepository storageLocationRepository;
+    private final RequestItemUnitRepository requestItemUnitRepository;
     private final EquipmentUnitAvailabilityService availabilityService;
 
     @Transactional(readOnly = true)
@@ -49,7 +59,8 @@ public class EquipmentUnitService {
             OwnerInfo ownerInfo,
             Long storageLocationId,
             String rawFreeFrom,
-            String rawFreeTo
+            String rawFreeTo,
+            boolean includeArchived
     ) {
         Optional<EquipmentUnitAvailabilityService.TimeRange> availabilityWindow =
                 availabilityService.parseOptionalAvailabilityWindow(rawFreeFrom, rawFreeTo, "freeFrom", "freeTo");
@@ -59,7 +70,8 @@ public class EquipmentUnitService {
                 conditionStatus,
                 ownerInfo,
                 storageLocationId,
-                availabilityWindow.orElse(null)
+                availabilityWindow.orElse(null),
+                includeArchived
         );
         return equipmentUnitRepository.findAll(spec, ORDER_BY_ID_ASC).stream()
                 .map(EquipmentUnitDto::from)
@@ -72,7 +84,15 @@ public class EquipmentUnitService {
 
         NormalizedUnitInput input = normalizeAndValidateCommon(UnitCommand.from(request));
         EquipmentModelEntity model = findModelOrThrow(input.modelId());
+        if (model.isArchived()) {
+            throw new ConflictException(
+                    "Cannot create equipment unit for archived model with id " + model.getId());
+        }
         StorageLocationEntity storageLocation = findStorageLocationOrThrow(input.storageLocationId());
+        if (storageLocation.isArchived()) {
+            throw new ConflictException(
+                    "Cannot assign equipment unit to archived storage location with id " + storageLocation.getId());
+        }
 
         if (equipmentUnitRepository.existsByInventoryNumberIgnoreCase(input.inventoryNumber())) {
             throw duplicateInventoryConflict(input.inventoryNumber());
@@ -97,7 +117,15 @@ public class EquipmentUnitService {
         EquipmentUnitEntity entity = equipmentUnitRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Equipment unit with id " + id + " was not found"));
         EquipmentModelEntity model = findModelOrThrow(input.modelId());
+        if (model.isArchived()) {
+            throw new ConflictException(
+                    "Cannot assign equipment unit to archived model with id " + model.getId());
+        }
         StorageLocationEntity storageLocation = findStorageLocationOrThrow(input.storageLocationId());
+        if (storageLocation.isArchived()) {
+            throw new ConflictException(
+                    "Cannot assign equipment unit to archived storage location with id " + storageLocation.getId());
+        }
 
         if (equipmentUnitRepository.existsByInventoryNumberIgnoreCaseAndIdNot(input.inventoryNumber(), id)) {
             throw duplicateInventoryConflict(input.inventoryNumber());
@@ -108,6 +136,44 @@ public class EquipmentUnitService {
         entity.setBlockReason(blocking.blockReason());
 
         return saveAndMap(entity, input.inventoryNumber());
+    }
+
+    @Transactional
+    public EquipmentUnitDto archiveEquipmentUnit(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EquipmentUnitEntity entity = equipmentUnitRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Equipment unit with id " + id + " was not found"));
+        if (entity.isArchived()) {
+            return EquipmentUnitDto.from(entity);
+        }
+        if (requestItemUnitRepository.existsByUnitIdAndRequestStatusIn(id, ACTIVE_UNIT_REQUEST_STATUSES)) {
+            throw new ConflictException(
+                    "Equipment unit with id " + id + " cannot be archived while it is assigned to an active request");
+        }
+        entity.setArchived(true);
+        entity.setArchivedAt(Instant.now());
+        return EquipmentUnitDto.from(equipmentUnitRepository.saveAndFlush(entity));
+    }
+
+    @Transactional
+    public EquipmentUnitDto unarchiveEquipmentUnit(Long id) {
+        Objects.requireNonNull(id, "id must not be null");
+        EquipmentUnitEntity entity = equipmentUnitRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Equipment unit with id " + id + " was not found"));
+        if (!entity.isArchived()) {
+            return EquipmentUnitDto.from(entity);
+        }
+        if (entity.getModel().isArchived()) {
+            throw new ConflictException(
+                    "Cannot unarchive equipment unit with id " + id + " because its model is archived");
+        }
+        if (entity.getStorageLocation().isArchived()) {
+            throw new ConflictException(
+                    "Cannot unarchive equipment unit with id " + id + " because its storage location is archived");
+        }
+        entity.setArchived(false);
+        entity.setArchivedAt(null);
+        return EquipmentUnitDto.from(equipmentUnitRepository.saveAndFlush(entity));
     }
 
     private static NormalizedUnitInput normalizeAndValidateCommon(UnitCommand command) {

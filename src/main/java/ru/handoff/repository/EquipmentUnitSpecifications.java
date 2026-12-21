@@ -28,7 +28,8 @@ public final class EquipmentUnitSpecifications {
             OwnerInfo ownerInfo,
             Long storageLocationId,
             boolean onlyBookable,
-            Collection<Long> occupiedUnitIds
+            Collection<Long> occupiedUnitIds,
+            boolean includeArchived
     ) {
         List<Long> sanitizedOccupiedIds = sanitizeIds(occupiedUnitIds);
         return (root, query, cb) -> {
@@ -44,6 +45,9 @@ public final class EquipmentUnitSpecifications {
             }
             if (storageLocationId != null) {
                 predicates.add(cb.equal(root.get("storageLocation").get("id"), storageLocationId));
+            }
+            if (!includeArchived) {
+                predicates.add(cb.isFalse(root.get("isArchived")));
             }
             if (onlyBookable) {
                 addBookablePredicates(predicates, root, cb);
@@ -77,7 +81,9 @@ public final class EquipmentUnitSpecifications {
     ) {
         predicates.add(cb.equal(root.get("conditionStatus"), ConditionStatus.WORKING));
         predicates.add(cb.isFalse(root.get("isBookingBlocked")));
+        predicates.add(cb.isFalse(root.get("isArchived")));
         predicates.add(cb.isFalse(root.get("model").get("isBookingBlocked")));
+        predicates.add(cb.isFalse(root.get("model").get("isArchived")));
     }
 
     static List<Long> sanitizeIds(Collection<Long> unitIds) {

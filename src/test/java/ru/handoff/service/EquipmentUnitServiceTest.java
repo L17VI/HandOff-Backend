@@ -22,6 +22,7 @@ import ru.handoff.exception.ConflictException;
 import ru.handoff.exception.ResourceNotFoundException;
 import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentUnitRepository;
+import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.StorageLocationRepository;
 
 import java.time.Instant;
@@ -48,6 +49,9 @@ class EquipmentUnitServiceTest {
     @Mock
     private StorageLocationRepository storageLocationRepository;
 
+    @Mock
+    private RequestItemUnitRepository requestItemUnitRepository;
+
     private EquipmentUnitAvailabilityService availabilityService;
     private EquipmentUnitService service;
 
@@ -58,6 +62,7 @@ class EquipmentUnitServiceTest {
                 equipmentUnitRepository,
                 equipmentModelRepository,
                 storageLocationRepository,
+                requestItemUnitRepository,
                 availabilityService
         );
     }
@@ -82,7 +87,8 @@ class EquipmentUnitServiceTest {
                 OwnerInfo.UNIVERSITY,
                 3L,
                 "2026-12-10",
-                "2026-12-10"
+                "2026-12-10",
+                false
         );
 
         assertThat(result).hasSize(1);
@@ -93,10 +99,10 @@ class EquipmentUnitServiceTest {
                 Instant.parse("2026-12-10T18:00:00Z")
         );
 
-        assertThatThrownBy(() -> service.getEquipmentUnits(null, null, null, null, "2026-12-10", null))
+        assertThatThrownBy(() -> service.getEquipmentUnits(null, null, null, null, "2026-12-10", null, false))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> service.getEquipmentUnits(
-                null, null, null, null, "2026-12-10T18:00:00Z", "2026-12-10T18:00:00Z"))
+                null, null, null, null, "2026-12-10T18:00:00Z", "2026-12-10T18:00:00Z", false))
                 .isInstanceOf(BadRequestException.class);
     }
 

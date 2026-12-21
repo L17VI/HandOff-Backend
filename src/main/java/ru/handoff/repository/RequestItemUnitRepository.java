@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.handoff.entity.EquipmentUnitEntity;
 import ru.handoff.entity.RequestItemUnitEntity;
+import ru.handoff.entity.RequestStatus;
 
 import java.util.Collection;
 import java.util.List;
@@ -44,4 +45,17 @@ public interface RequestItemUnitRepository extends JpaRepository<RequestItemUnit
             )
             """)
     int deleteByRequestId(@Param("requestId") Long requestId);
+
+    @Query("""
+            SELECT CASE WHEN COUNT(riu) > 0 THEN true ELSE false END
+            FROM RequestItemUnitEntity riu
+            JOIN riu.requestItem ri
+            JOIN ri.request r
+            WHERE riu.unit.id = :unitId
+              AND r.status IN :statuses
+            """)
+    boolean existsByUnitIdAndRequestStatusIn(
+            @Param("unitId") Long unitId,
+            @Param("statuses") Collection<RequestStatus> statuses
+    );
 }
