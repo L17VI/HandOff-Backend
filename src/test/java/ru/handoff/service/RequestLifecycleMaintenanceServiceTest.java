@@ -14,6 +14,8 @@ import ru.handoff.entity.RequestEntity;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.UserEntity;
 import ru.handoff.repository.NotificationRepository;
+import ru.handoff.repository.PasswordResetTokenRepository;
+import ru.handoff.repository.RefreshTokenRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.RequestRepository;
 import ru.handoff.repository.UserRoleRepository;
@@ -46,6 +48,12 @@ class RequestLifecycleMaintenanceServiceTest {
     private RequestItemUnitRepository requestItemUnitRepository;
 
     @Mock
+    private RefreshTokenRepository refreshTokenRepository;
+
+    @Mock
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+
+    @Mock
     private NotificationRepository notificationRepository;
 
     @Mock
@@ -68,6 +76,8 @@ class RequestLifecycleMaintenanceServiceTest {
         return new RequestLifecycleMaintenanceService(
                 requestRepository,
                 requestItemUnitRepository,
+                refreshTokenRepository,
+                passwordResetTokenRepository,
                 dispatchService,
                 requestStatusHistoryService,
                 TransactionOperations.withoutTransaction(),
@@ -212,6 +222,20 @@ class RequestLifecycleMaintenanceServiceTest {
         verify(requestItemUnitRepository, never()).deleteByRequestId(304L);
         verify(notificationRepository, never()).save(any());
         verify(notificationRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void shouldPurgeExpiredAuthTokensOlderThanSevenDays() {
+        RequestLifecycleMaintenanceService service = createService(FIXED_NOW);
+        Instant expectedCutoff = FIXED_NOW.minus(Duration.ofDays(7));
+
+        when(refreshTokenRepository.deleteExpiredBefore(expectedCutoff)).thenReturn(3);
+        when(passwordResetTokenRepository.deleteExpiredBefore(expectedCutoff)).thenReturn(2);
+        assertThat(service.purgeExpiredAuthTokens()).isEqualTo(5);
+
+        when(refreshTokenRepository.deleteExpiredBefore(expectedCutoff)).thenReturn(0);
+        when(passwordResetTokenRepository.deleteExpiredBefore(expectedCutoff)).thenReturn(0);
+        assertThat(service.purgeExpiredAuthTokens()).isZero();
     }
 
     private static UserEntity user(Long id, String email, boolean active) {

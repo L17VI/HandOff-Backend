@@ -22,6 +22,8 @@ import ru.handoff.entity.EventType;
 import ru.handoff.entity.NotificationEntity;
 import ru.handoff.entity.NotificationType;
 import ru.handoff.entity.OwnerInfo;
+import ru.handoff.entity.PasswordResetTokenEntity;
+import ru.handoff.entity.RefreshTokenEntity;
 import ru.handoff.entity.RequestEntity;
 import ru.handoff.entity.RequestItemEntity;
 import ru.handoff.entity.RequestItemUnitEntity;
@@ -38,6 +40,8 @@ import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentUnitRepository;
 import ru.handoff.repository.EventRepository;
 import ru.handoff.repository.NotificationRepository;
+import ru.handoff.repository.PasswordResetTokenRepository;
+import ru.handoff.repository.RefreshTokenRepository;
 import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.RequestRepository;
@@ -90,6 +94,10 @@ class RequestLifecycleMaintenanceIntegrationTest {
     @Autowired
     private NotificationRepository notificationRepository;
     @Autowired
+    private RefreshTokenRepository refreshTokenRepository;
+    @Autowired
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+    @Autowired
     private TransactionOperations transactionOperations;
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -104,6 +112,8 @@ class RequestLifecycleMaintenanceIntegrationTest {
     private final List<Long> createdModelIds = new ArrayList<>();
     private final List<Long> createdCategoryIds = new ArrayList<>();
     private final List<Long> createdStorageIds = new ArrayList<>();
+    private final List<Long> createdRefreshTokenIds = new ArrayList<>();
+    private final List<Long> createdPasswordResetTokenIds = new ArrayList<>();
     private final List<Long> createdUserIds = new ArrayList<>();
 
     @DynamicPropertySource
@@ -149,6 +159,14 @@ class RequestLifecycleMaintenanceIntegrationTest {
             if (!createdStorageIds.isEmpty()) {
                 storageLocationRepository.deleteAllById(createdStorageIds);
                 createdStorageIds.clear();
+            }
+            if (!createdRefreshTokenIds.isEmpty()) {
+                refreshTokenRepository.deleteAllById(createdRefreshTokenIds);
+                createdRefreshTokenIds.clear();
+            }
+            if (!createdPasswordResetTokenIds.isEmpty()) {
+                passwordResetTokenRepository.deleteAllById(createdPasswordResetTokenIds);
+                createdPasswordResetTokenIds.clear();
             }
             if (!createdUserIds.isEmpty()) {
                 userRepository.deleteAllById(createdUserIds);
@@ -279,6 +297,58 @@ class RequestLifecycleMaintenanceIntegrationTest {
         assertThat(requestItemUnitRepository.findAssignedUnitsByRequestId(expiredApproved.getId())).isEmpty();
         assertThat(notificationRepository.findByRequestIdOrderByIdAsc(expiredPending.getId())).isEmpty();
         assertThat(notificationRepository.findByRequestIdOrderByIdAsc(expiredApproved.getId())).isEmpty();
+    }
+
+    @Test
+    void shouldPurgeOnlyAuthTokensExpiredMoreThanSevenDaysAgo() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        UserEntity user = persistUser(true);
+
+        RefreshTokenEntity oldRefresh = persistRefreshToken(user, now.minus(Duration.ofDays(8)));
+        RefreshTokenEntity recentExpiredRefresh = persistRefreshToken(user, now.minus(Duration.ofDays(3)));
+        RefreshTokenEntity activeRefresh = persistRefreshToken(user, now.plus(Duration.ofDays(2)));
+
+        PasswordResetTokenEntity oldReset = persistPasswordResetToken(user, now.minus(Duration.ofDays(8)));
+        PasswordResetTokenEntity recentExpiredReset = persistPasswordResetToken(user, now.minus(Duration.ofDays(3)));
+        PasswordResetTokenEntity activeReset = persistPasswordResetToken(user, now.plus(Duration.ofHours(1)));
+
+        int deleted = maintenanceService.purgeExpiredAuthTokens();
+        assertThat(deleted).isGreaterThanOrEqualTo(2);
+
+        assertThat(refreshTokenRepository.findById(oldRefresh.getId())).isEmpty();
+        assertThat(refreshTokenRepository.findById(recentExpiredRefresh.getId())).isPresent();
+        assertThat(refreshTokenRepository.findById(activeRefresh.getId())).isPresent();
+
+        assertThat(passwordResetTokenRepository.findById(oldReset.getId())).isEmpty();
+        assertThat(passwordResetTokenRepository.findById(recentExpiredReset.getId())).isPresent();
+        assertThat(passwordResetTokenRepository.findById(activeReset.getId())).isPresent();
+    }
+
+    private RefreshTokenEntity persistRefreshToken(UserEntity user, Instant expiresAt) {
+        RefreshTokenEntity entity = new RefreshTokenEntity();
+        entity.setUser(user);
+        entity.setTokenJti("jti-" + UUID.randomUUID());
+        entity.setTokenHash(sha256LikeHex());
+        entity.setExpiresAt(expiresAt);
+        entity.setCreatedAt(expiresAt.minus(Duration.ofDays(1)));
+        RefreshTokenEntity saved = refreshTokenRepository.saveAndFlush(entity);
+        createdRefreshTokenIds.add(saved.getId());
+        return saved;
+    }
+
+    private PasswordResetTokenEntity persistPasswordResetToken(UserEntity user, Instant expiresAt) {
+        PasswordResetTokenEntity entity = new PasswordResetTokenEntity();
+        entity.setUser(user);
+        entity.setTokenHash(sha256LikeHex());
+        entity.setExpiresAt(expiresAt);
+        entity.setCreatedAt(expiresAt.minus(Duration.ofMinutes(30)));
+        PasswordResetTokenEntity saved = passwordResetTokenRepository.saveAndFlush(entity);
+        createdPasswordResetTokenIds.add(saved.getId());
+        return saved;
+    }
+
+    private static String sha256LikeHex() {
+        return (UUID.randomUUID().toString() + UUID.randomUUID().toString()).replace("-", "");
     }
 
     private UserEntity persistUser(boolean active) {

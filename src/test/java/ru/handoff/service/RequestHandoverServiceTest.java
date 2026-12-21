@@ -440,11 +440,13 @@ class RequestHandoverServiceTest {
         verify(requestStatusHistoryService, never()).recordTransition(
                 any(), any(), any(), any(), any(), any());
 
-        // Resolving 2nd (last) issue auto-transitions DISPUTE -> RETURNED
+        // Resolving 2nd (last) issue auto-transitions DISPUTE -> RETURNED and sets receivedByUserId=admin when null
         when(returnIssueRepository.existsByRequestIdAndIsResolvedFalse(104L)).thenReturn(false);
         RequestDetailDto autoReturned = service.resolveReturnIssue(
                 104L, 56L, new ResolveReturnIssueRequest(true, "Царапина устранена"), admin);
         assertThat(autoReturned.status()).isEqualTo(RequestStatus.RETURNED);
+        assertThat(autoReturned.receivedByUserId()).isEqualTo(admin.id());
+        assertThat(autoReturned.isReturnVerified()).isTrue();
         verify(requestStatusHistoryService).recordTransition(
                 disputeReq, RequestStatus.DISPUTE, RequestStatus.RETURNED, admin.id(), "Царапина устранена", FIXED_NOW);
 
@@ -456,6 +458,16 @@ class RequestHandoverServiceTest {
         assertThat(reopened.status()).isEqualTo(RequestStatus.DISPUTE);
         verify(requestStatusHistoryService).recordTransition(
                 disputeReq, RequestStatus.RETURNED, RequestStatus.DISPUTE, admin.id(), "Переоткрыт спор", FIXED_NOW);
+
+        // When receivedByUserId is already set (e.g., curator verified earlier), resolving preserves it
+        disputeReq.setReceivedByUserId(8L);
+        when(requestRepository.findStatusById(104L)).thenReturn(Optional.of(RequestStatus.DISPUTE));
+        when(returnIssueRepository.existsByRequestIdAndIsResolvedFalse(104L)).thenReturn(false);
+        RequestDetailDto preservedVerifier = service.resolveReturnIssue(
+                104L, 56L, new ResolveReturnIssueRequest(true, "Повторно закрыт"), admin);
+        assertThat(preservedVerifier.status()).isEqualTo(RequestStatus.RETURNED);
+        assertThat(preservedVerifier.receivedByUserId()).isEqualTo(8L);
+        assertThat(preservedVerifier.isReturnVerified()).isTrue();
     }
 
     private static RequestEntity buildRequest(

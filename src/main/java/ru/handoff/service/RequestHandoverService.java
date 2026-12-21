@@ -282,6 +282,9 @@ public class RequestHandoverService {
         boolean hasUnresolved = returnIssueRepository.existsByRequestIdAndIsResolvedFalse(requestId);
         if (persistedStatus == RequestStatus.DISPUTE && !hasUnresolved) {
             request.setStatus(RequestStatus.RETURNED);
+            if (request.getReceivedByUserId() == null) {
+                request.setReceivedByUserId(principal.id());
+            }
             request = requestRepository.saveAndFlush(request);
             requestStatusHistoryService.recordTransition(
                     request,

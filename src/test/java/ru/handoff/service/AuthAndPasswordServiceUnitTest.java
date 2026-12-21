@@ -223,6 +223,23 @@ class AuthAndPasswordServiceUnitTest {
     }
 
     @Test
+    void requestPasswordResetUsesConfiguredHashRoutingFrontendPath() {
+        passwordResetProperties.setFrontendPath("/#/reset-password");
+        passwordResetProperties.validate();
+
+        UserEntity active = buildUser(22L, "hash@handoff.local", passwordEncoder.encode("Pw-123456"), true);
+        when(userRepository.findByEmailIgnoreCase("hash@handoff.local")).thenReturn(Optional.of(active));
+        when(userRepository.getReferenceById(22L)).thenReturn(active);
+
+        authService.requestPasswordReset(new PasswordResetRequest("hash@handoff.local"));
+
+        ArgumentCaptor<String> linkCaptor = ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService).sendPasswordResetEmail(
+                eq(22L), eq("hash@handoff.local"), linkCaptor.capture(), eq(30L));
+        assertThat(linkCaptor.getValue()).startsWith("http://localhost:5173/#/reset-password?token=");
+    }
+
+    @Test
     void confirmPasswordResetValidatesTokenAndRevokesTokens() {
         String rawToken = TokenHashSupport.generateOpaqueToken();
         String hash = TokenHashSupport.sha256Hex(rawToken);

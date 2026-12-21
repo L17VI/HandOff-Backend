@@ -16,6 +16,11 @@ class PasswordResetPropertiesTest {
         props.validate();
 
         assertThat(props.getFrontendBaseUrl()).isEqualTo("https://handoff.example.com");
+        assertThat(props.getFrontendPath()).isEqualTo("/reset-password");
+
+        props.setFrontendPath("  /#/reset-password  ");
+        props.validate();
+        assertThat(props.getFrontendPath()).isEqualTo("/#/reset-password");
     }
 
     @Test
@@ -48,6 +53,31 @@ class PasswordResetPropertiesTest {
             props.setFrontendBaseUrl(url);
             assertThatThrownBy(props::validate)
                     .as("Expected failure for frontendBaseUrl=%s", url)
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    void rejectsInvalidFrontendPaths() {
+        String[] invalidPaths = {
+                null,
+                "",
+                "   ",
+                "reset-password",
+                "/reset-password/",
+                "/",
+                "/reset-password?x=1",
+                "/reset-password\r\nX-Evil: 1",
+                "/reset-password\n"
+        };
+
+        for (String path : invalidPaths) {
+            PasswordResetProperties props = new PasswordResetProperties();
+            props.setTokenTtlSeconds(1800L);
+            props.setFrontendBaseUrl("https://handoff.example.com");
+            props.setFrontendPath(path);
+            assertThatThrownBy(props::validate)
+                    .as("Expected failure for frontendPath=%s", path)
                     .isInstanceOf(IllegalStateException.class);
         }
     }

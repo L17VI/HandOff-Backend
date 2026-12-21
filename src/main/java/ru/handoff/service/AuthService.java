@@ -210,7 +210,9 @@ public class AuthService {
         resetToken.setUsedAt(null);
         passwordResetTokenRepository.save(resetToken);
 
-        String resetLink = passwordResetProperties.getFrontendBaseUrl() + "/reset-password?token=" + rawToken;
+        String resetLink = passwordResetProperties.getFrontendBaseUrl()
+                + passwordResetProperties.getFrontendPath()
+                + "?token=" + rawToken;
         long ttlMinutes = Math.max(1L, (passwordResetProperties.getTokenTtlSeconds() + 59L) / 60L);
         schedulePasswordResetEmailAfterCommit(userId, userEmail, resetLink, ttlMinutes);
 
