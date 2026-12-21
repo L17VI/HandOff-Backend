@@ -54,6 +54,9 @@ class RequestLifecycleMaintenanceServiceTest {
     @Mock
     private EmailNotificationService emailNotificationService;
 
+    @Mock
+    private RequestStatusHistoryService requestStatusHistoryService;
+
     private RequestLifecycleMaintenanceService createService(Instant now) {
         Clock clock = Clock.fixed(now, ZoneOffset.UTC);
         NotificationDispatchService dispatchService = new NotificationDispatchService(
@@ -66,6 +69,7 @@ class RequestLifecycleMaintenanceServiceTest {
                 requestRepository,
                 requestItemUnitRepository,
                 dispatchService,
+                requestStatusHistoryService,
                 TransactionOperations.withoutTransaction(),
                 clock
         );
@@ -149,6 +153,9 @@ class RequestLifecycleMaintenanceServiceTest {
         assertThat(notOverdueReq.getStatus()).isEqualTo(RequestStatus.ISSUED);
         verify(requestRepository).save(overdueReq);
         verify(requestRepository, never()).save(notOverdueReq);
+        verify(requestStatusHistoryService).recordTransition(
+                overdueReq, RequestStatus.ISSUED, RequestStatus.OVERDUE, null,
+                "Automatically marked overdue after return deadline", FIXED_NOW);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<NotificationEntity>> captor = ArgumentCaptor.forClass(List.class);
@@ -194,6 +201,12 @@ class RequestLifecycleMaintenanceServiceTest {
         assertThat(issuedPastEnd.getStatus()).isEqualTo(RequestStatus.ISSUED);
 
         verify(requestItemUnitRepository).deleteByRequestId(302L);
+        verify(requestStatusHistoryService).recordTransition(
+                expiredPending, RequestStatus.PENDING, RequestStatus.EXPIRED, null,
+                "Automatically expired after start date", FIXED_NOW);
+        verify(requestStatusHistoryService).recordTransition(
+                expiredApproved, RequestStatus.APPROVED, RequestStatus.EXPIRED, null,
+                "Automatically expired after end date", FIXED_NOW);
         verify(requestItemUnitRepository, never()).deleteByRequestId(301L);
         verify(requestItemUnitRepository, never()).deleteByRequestId(303L);
         verify(requestItemUnitRepository, never()).deleteByRequestId(304L);

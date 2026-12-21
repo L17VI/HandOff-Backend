@@ -5,13 +5,16 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.handoff.dto.DailyAvailabilityDto;
 import ru.handoff.dto.EquipmentModelDetailDto;
+import ru.handoff.dto.ModelAvailabilityCalendarDto;
 import ru.handoff.dto.ModelRecommendationDto;
 import ru.handoff.entity.EquipmentModelEntity;
 import ru.handoff.entity.EquipmentRecommendationEntity;
 import ru.handoff.entity.EquipmentUnitEntity;
 import ru.handoff.entity.OwnerInfo;
 import ru.handoff.entity.RecommendationSourceType;
+import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.RoleCode;
 import ru.handoff.entity.StorageLocationEntity;
 import ru.handoff.entity.StorageLocationType;
@@ -24,11 +27,18 @@ import ru.handoff.repository.EquipmentModelRepository;
 import ru.handoff.repository.EquipmentModelSpecifications;
 import ru.handoff.repository.EquipmentRecommendationRepository;
 import ru.handoff.repository.EquipmentUnitRepository;
+import ru.handoff.repository.UnitOccupancyInterval;
 import ru.handoff.security.AuthenticatedUserPrincipal;
 import ru.handoff.service.EquipmentUnitAvailabilityService.TimeRange;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +56,13 @@ import java.util.stream.Collectors;
 public class EquipmentCatalogService {
 
     static final String EXTERNAL_AVAILABILITY_NOTE = "Уточнить доступность";
+    static final long MAX_AVAILABILITY_RANGE_DAYS = 90L;
+    private static final List<RequestStatus> AVAILABILITY_OCCUPIED_STATUSES = List.of(
+            RequestStatus.APPROVED,
+            RequestStatus.ISSUED,
+            RequestStatus.OVERDUE,
+            RequestStatus.DISPUTE
+    );
     private static final Sort ORDER_BY_ID_ASC = Sort.by(Sort.Direction.ASC, "id");
     private static final Comparator<ModelRecommendationDto> RECOMMENDATION_ORDER = Comparator
             .comparingInt((ModelRecommendationDto r) -> r.sourceType() == RecommendationSourceType.MODEL ? 0 : 1)
@@ -109,6 +126,86 @@ public class EquipmentCatalogService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Equipment model with id " + id + " was not found"));
         return buildDetailDtos(List.of(model), availabilityWindow.orElse(null)).getFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public ModelAvailabilityCalendarDto getModelAvailability(Long id, String rawFrom, String rawTo) {
+        if (id == null || id <= 0) {
+            throw new BadRequestException("Equipment model id must be a positive number");
+        }
+        LocalDate from = parseCalendarDate(rawFrom, "from");
+        LocalDate to = parseCalendarDate(rawTo, "to");
+        if (to.isBefore(from)) {
+            throw new BadRequestException("to must not be before from");
+        }
+        long inclusiveDays = ChronoUnit.DAYS.between(from, to) + 1;
+        if (inclusiveDays > MAX_AVAILABILITY_RANGE_DAYS) {
+            throw new BadRequestException("Availability range must not exceed 90 days");
+        }
+
+        EquipmentModelEntity model = equipmentModelRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Equipment model with id " + id + " was not found"));
+
+        List<EquipmentUnitEntity> workingUnits =
+                equipmentUnitRepository.findWorkingUnblockedWithLocationByModelIds(List.of(id));
+        int totalWorkingUnits = workingUnits.size();
+        boolean modelUnavailable = model.isArchived() || model.isBookingBlocked();
+
+        List<UnitOccupancyInterval> intervals = List.of();
+        if (totalWorkingUnits > 0 && !modelUnavailable) {
+            List<Long> unitIds = workingUnits.stream()
+                    .map(EquipmentUnitEntity::getId)
+                    .toList();
+            Instant windowStart = from.atStartOfDay(ZoneOffset.UTC).toInstant();
+            Instant windowEnd = to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+            intervals = equipmentUnitRepository.findOccupiedUnitIntervals(
+                    unitIds,
+                    AVAILABILITY_OCCUPIED_STATUSES,
+                    windowStart,
+                    windowEnd
+            );
+        }
+
+        List<DailyAvailabilityDto> days = new ArrayList<>((int) inclusiveDays);
+        Set<Long> occupiedOnDay = new HashSet<>();
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            int occupiedCount = 0;
+            if (!intervals.isEmpty()) {
+                occupiedOnDay.clear();
+                Instant dayStart = date.atStartOfDay(ZoneOffset.UTC).toInstant();
+                Instant dayEnd = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+                for (UnitOccupancyInterval interval : intervals) {
+                    if (interval.startDate().isBefore(dayEnd) && interval.endDate().isAfter(dayStart)) {
+                        occupiedOnDay.add(interval.unitId());
+                    }
+                }
+                occupiedCount = occupiedOnDay.size();
+            }
+            int availableUnits = modelUnavailable ? 0 : Math.max(0, totalWorkingUnits - occupiedCount);
+            days.add(new DailyAvailabilityDto(date, totalWorkingUnits, occupiedCount, availableUnits));
+        }
+
+        return new ModelAvailabilityCalendarDto(
+                model.getId(),
+                from,
+                to,
+                totalWorkingUnits,
+                model.isBookingBlocked(),
+                model.isArchived(),
+                days
+        );
+    }
+
+    private static LocalDate parseCalendarDate(String rawDate, String paramName) {
+        if (rawDate == null || rawDate.isBlank()) {
+            throw new BadRequestException(paramName + " must be a valid ISO date (YYYY-MM-DD)");
+        }
+        try {
+            return LocalDate.parse(rawDate.trim());
+        } catch (DateTimeParseException ex) {
+            throw new BadRequestException(paramName + " must be a valid ISO date (YYYY-MM-DD)");
+        }
     }
 
     private List<EquipmentModelDetailDto> buildDetailDtos(

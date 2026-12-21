@@ -54,6 +54,7 @@ public class RequestHandoverService {
     private final ReturnIssueRepository returnIssueRepository;
     private final UserRepository userRepository;
     private final RequestReviewService requestReviewService;
+    private final RequestStatusHistoryService requestStatusHistoryService;
     private final RequestDetailAssembler requestDetailAssembler;
     private final Clock clock;
 
@@ -64,6 +65,7 @@ public class RequestHandoverService {
             ReturnIssueRepository returnIssueRepository,
             UserRepository userRepository,
             RequestReviewService requestReviewService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler
     ) {
         this(
@@ -72,6 +74,7 @@ public class RequestHandoverService {
                 returnIssueRepository,
                 userRepository,
                 requestReviewService,
+                requestStatusHistoryService,
                 requestDetailAssembler,
                 Clock.systemUTC()
         );
@@ -83,6 +86,7 @@ public class RequestHandoverService {
             ReturnIssueRepository returnIssueRepository,
             UserRepository userRepository,
             RequestReviewService requestReviewService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler,
             Clock clock
     ) {
@@ -94,6 +98,8 @@ public class RequestHandoverService {
         this.userRepository = Objects.requireNonNull(userRepository, "userRepository must not be null");
         this.requestReviewService = Objects.requireNonNull(
                 requestReviewService, "requestReviewService must not be null");
+        this.requestStatusHistoryService = Objects.requireNonNull(
+                requestStatusHistoryService, "requestStatusHistoryService must not be null");
         this.requestDetailAssembler = Objects.requireNonNull(
                 requestDetailAssembler, "requestDetailAssembler must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -126,6 +132,8 @@ public class RequestHandoverService {
         request.setActualIssuedAt(now);
         request.setIssuedByUserId(principal.id());
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        requestStatusHistoryService.recordTransition(
+                savedRequest, RequestStatus.APPROVED, RequestStatus.ISSUED, principal.id(), null, now);
 
         return requestDetailAssembler.assemble(savedRequest);
     }
@@ -175,6 +183,8 @@ public class RequestHandoverService {
         request.setReceivedByUserId(null);
         request.setActualReturnedAt(returnTime);
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        requestStatusHistoryService.recordTransition(
+                savedRequest, persistedStatus, savedRequest.getStatus(), principal.id(), null, returnTime);
 
         return requestDetailAssembler.assemble(savedRequest);
     }
@@ -208,6 +218,7 @@ public class RequestHandoverService {
             throw new ConflictException("Request return has already been verified");
         }
 
+        Instant disputeAt = null;
         if (body.isComplete()) {
             if (body.issues() != null && !body.issues().isEmpty()) {
                 throw new BadRequestException("Issues must be empty when isComplete is true");
@@ -219,14 +230,18 @@ public class RequestHandoverService {
             }
             UserEntity reporter = userRepository.findById(principal.id())
                     .orElseThrow(() -> new UnauthorizedException("Authenticated user was not found"));
-            Instant now = clock.instant();
-            List<ReturnIssueEntity> issues = validateAndBuildIssues(request, body.issues(), reporter, now);
+            disputeAt = clock.instant();
+            List<ReturnIssueEntity> issues = validateAndBuildIssues(request, body.issues(), reporter, disputeAt);
             returnIssueRepository.saveAllAndFlush(issues);
             request.setReceivedByUserId(principal.id());
             request.setStatus(RequestStatus.DISPUTE);
         }
 
         RequestEntity savedRequest = requestRepository.saveAndFlush(request);
+        if (disputeAt != null) {
+            requestStatusHistoryService.recordTransition(
+                    savedRequest, RequestStatus.RETURNED, RequestStatus.DISPUTE, principal.id(), null, disputeAt);
+        }
         return requestDetailAssembler.assemble(savedRequest);
     }
 
@@ -250,6 +265,9 @@ public class RequestHandoverService {
         }
 
         RequestEntity request = loadRequestOrThrow(requestId);
+        requestRepository.lockById(requestId);
+        RequestStatus persistedStatus = findPersistedStatusOrThrow(requestId);
+
         ReturnIssueEntity issue = returnIssueRepository.findByIdAndRequestId(issueId, requestId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Return issue with id " + issueId + " was not found for request " + requestId));
@@ -260,6 +278,33 @@ public class RequestHandoverService {
         issue.setResolved(body.isResolved());
         issue.setResolutionNotes(normalizedNotes);
         returnIssueRepository.saveAndFlush(issue);
+
+        boolean hasUnresolved = returnIssueRepository.existsByRequestIdAndIsResolvedFalse(requestId);
+        if (persistedStatus == RequestStatus.DISPUTE && !hasUnresolved) {
+            request.setStatus(RequestStatus.RETURNED);
+            request = requestRepository.saveAndFlush(request);
+            requestStatusHistoryService.recordTransition(
+                    request,
+                    RequestStatus.DISPUTE,
+                    RequestStatus.RETURNED,
+                    principal.id(),
+                    normalizedNotes,
+                    clock.instant()
+            );
+        } else if (persistedStatus == RequestStatus.RETURNED && hasUnresolved) {
+            request.setStatus(RequestStatus.DISPUTE);
+            request = requestRepository.saveAndFlush(request);
+            requestStatusHistoryService.recordTransition(
+                    request,
+                    RequestStatus.RETURNED,
+                    RequestStatus.DISPUTE,
+                    principal.id(),
+                    normalizedNotes,
+                    clock.instant()
+            );
+        } else {
+            request.setStatus(persistedStatus);
+        }
 
         return requestDetailAssembler.assemble(request);
     }

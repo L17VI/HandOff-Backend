@@ -26,6 +26,7 @@ import ru.handoff.repository.EquipmentUnitRepository;
 import ru.handoff.repository.RequestExtensionRepository;
 import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
+import ru.handoff.repository.RequestStatusHistoryRepository;
 import ru.handoff.repository.ReturnIssueRepository;
 
 import java.time.Instant;
@@ -50,6 +51,8 @@ class RequestDetailAssemblerTest {
     @Mock
     private ReturnIssueRepository returnIssueRepository;
     @Mock
+    private RequestStatusHistoryRepository requestStatusHistoryRepository;
+    @Mock
     private EquipmentUnitRepository equipmentUnitRepository;
     @Mock
     private EquipmentUnitAvailabilityService availabilityService;
@@ -63,6 +66,7 @@ class RequestDetailAssemblerTest {
                 requestItemUnitRepository,
                 requestExtensionRepository,
                 returnIssueRepository,
+                requestStatusHistoryRepository,
                 equipmentUnitRepository,
                 availabilityService
         );

@@ -36,4 +36,6 @@ public interface ReturnIssueRepository extends JpaRepository<ReturnIssueEntity, 
             @Param("id") Long id,
             @Param("requestId") Long requestId
     );
+
+    boolean existsByRequestIdAndIsResolvedFalse(Long requestId);
 }

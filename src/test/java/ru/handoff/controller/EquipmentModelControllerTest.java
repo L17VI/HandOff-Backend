@@ -15,8 +15,10 @@ import org.springframework.test.web.servlet.MvcResult;
 import ru.handoff.config.SecurityConfig;
 import ru.handoff.dto.CategorySummaryDto;
 import ru.handoff.dto.CreateEquipmentModelRequest;
+import ru.handoff.dto.DailyAvailabilityDto;
 import ru.handoff.dto.EquipmentModelDetailDto;
 import ru.handoff.dto.EquipmentModelDto;
+import ru.handoff.dto.ModelAvailabilityCalendarDto;
 import ru.handoff.dto.ModelRecommendationDto;
 import ru.handoff.dto.TaskTypeSummaryDto;
 import ru.handoff.dto.UpdateEquipmentModelRequest;
@@ -39,6 +41,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -442,6 +445,48 @@ class EquipmentModelControllerTest {
                 .andExpect(jsonPath("$.status").value(400));
 
         verifyNoInteractions(equipmentModelService);
+    }
+
+    @Test
+    void getAvailabilityShouldRequireAuthValidateParamsAndSerializeBooleanFlags() throws Exception {
+        mockMvc.perform(get("/api/v1/equipment-models/10/availability")
+                        .param("from", "2026-12-01")
+                        .param("to", "2026-12-02"))
+                .andExpect(status().isUnauthorized());
+
+        AuthenticatedUserPrincipal student = principal(RoleCode.STUDENT);
+        mockMvc.perform(get("/api/v1/equipment-models/10/availability")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isBadRequest());
+
+        ModelAvailabilityCalendarDto dto = new ModelAvailabilityCalendarDto(
+                10L,
+                LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 2),
+                2,
+                true,
+                false,
+                List.of(
+                        new DailyAvailabilityDto(LocalDate.of(2026, 12, 1), 2, 0, 0),
+                        new DailyAvailabilityDto(LocalDate.of(2026, 12, 2), 2, 0, 0)
+                )
+        );
+        when(equipmentCatalogService.getModelAvailability(10L, "2026-12-01", "2026-12-02"))
+                .thenReturn(dto);
+
+        mockMvc.perform(get("/api/v1/equipment-models/10/availability")
+                        .with(authentication(authFor(student)))
+                        .param("from", "2026-12-01")
+                        .param("to", "2026-12-02"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.modelId").value(10))
+                .andExpect(jsonPath("$.isBookingBlocked").value(true))
+                .andExpect(jsonPath("$.bookingBlocked").doesNotExist())
+                .andExpect(jsonPath("$.isArchived").value(false))
+                .andExpect(jsonPath("$.archived").doesNotExist())
+                .andExpect(jsonPath("$.days", hasSize(2)))
+                .andExpect(jsonPath("$.days[0].date").value("2026-12-01"))
+                .andExpect(jsonPath("$.days[0].availableUnits").value(0));
     }
 
     private static AuthenticatedUserPrincipal principal(RoleCode roleCode) {

@@ -21,6 +21,7 @@ import ru.handoff.config.OpenApiConfig;
 import ru.handoff.dto.CreateEquipmentModelRequest;
 import ru.handoff.dto.EquipmentModelDetailDto;
 import ru.handoff.dto.EquipmentModelDto;
+import ru.handoff.dto.ModelAvailabilityCalendarDto;
 import ru.handoff.dto.UpdateEquipmentModelRequest;
 import ru.handoff.exception.UnauthorizedException;
 import ru.handoff.security.AuthenticatedUserPrincipal;
@@ -77,6 +78,20 @@ public class EquipmentModelController {
             @RequestParam(required = false) String endDate
     ) {
         return equipmentCatalogService.getModelDetails(id, startDate, endDate);
+    }
+
+    @GetMapping("/{id}/availability")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(
+            summary = "Получить календарь доступности модели оборудования по дням",
+            security = @SecurityRequirement(name = OpenApiConfig.SECURITY_SCHEME_NAME)
+    )
+    public ModelAvailabilityCalendarDto getEquipmentModelAvailability(
+            @PathVariable Long id,
+            @RequestParam String from,
+            @RequestParam String to
+    ) {
+        return equipmentCatalogService.getModelAvailability(id, from, to);
     }
 
     @PostMapping

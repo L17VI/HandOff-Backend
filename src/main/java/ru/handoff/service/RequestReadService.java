@@ -6,6 +6,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.handoff.dto.RequestDetailDto;
+import ru.handoff.dto.RequestStatusHistoryDto;
 import ru.handoff.entity.RequestEntity;
 import ru.handoff.entity.RequestStatus;
 import ru.handoff.entity.RoleCode;
@@ -17,6 +18,7 @@ import ru.handoff.repository.BookingSettingRepository;
 import ru.handoff.repository.RequestRepository;
 import ru.handoff.repository.RequestSpecifications;
 import ru.handoff.repository.RequestSpecifications.VisibilityMode;
+import ru.handoff.repository.RequestStatusHistoryRepository;
 import ru.handoff.security.ActiveRoleGrant;
 import ru.handoff.security.AuthenticatedUserPrincipal;
 
@@ -45,6 +47,7 @@ public class RequestReadService {
     );
 
     private final RequestRepository requestRepository;
+    private final RequestStatusHistoryRepository requestStatusHistoryRepository;
     private final BookingSettingRepository bookingSettingRepository;
     private final RequestDetailAssembler requestDetailAssembler;
 
@@ -106,6 +109,19 @@ public class RequestReadService {
 
     @Transactional(readOnly = true)
     public RequestDetailDto getRequestById(Long id, AuthenticatedUserPrincipal principal) {
+        RequestEntity request = loadAccessibleRequest(id, principal);
+        return requestDetailAssembler.assemble(request);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequestStatusHistoryDto> getRequestHistory(Long id, AuthenticatedUserPrincipal principal) {
+        loadAccessibleRequest(id, principal);
+        return requestStatusHistoryRepository.findByRequestIdInOrderByChangedAtAscIdAsc(List.of(id)).stream()
+                .map(RequestStatusHistoryDto::from)
+                .toList();
+    }
+
+    private RequestEntity loadAccessibleRequest(Long id, AuthenticatedUserPrincipal principal) {
         if (principal == null) {
             throw new UnauthorizedException("Authentication is required");
         }
@@ -119,8 +135,7 @@ public class RequestReadService {
         if (!hasReadAccess(request, principal)) {
             throw new ForbiddenException("You do not have access to this request");
         }
-
-        return requestDetailAssembler.assemble(request);
+        return request;
     }
 
     private static VisibilityScope resolveVisibilityScope(Boolean mine, AuthenticatedUserPrincipal principal) {

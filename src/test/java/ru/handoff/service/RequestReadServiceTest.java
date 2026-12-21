@@ -9,10 +9,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import ru.handoff.dto.RequestDetailDto;
+import ru.handoff.dto.RequestStatusHistoryDto;
 import ru.handoff.entity.BookingSettingEntity;
 import ru.handoff.entity.EventEntity;
 import ru.handoff.entity.RequestEntity;
 import ru.handoff.entity.RequestStatus;
+import ru.handoff.entity.RequestStatusHistoryEntity;
 import ru.handoff.entity.RoleCode;
 import ru.handoff.entity.SettingValueType;
 import ru.handoff.entity.TaskTypeEntity;
@@ -28,6 +30,7 @@ import ru.handoff.repository.RequestExtensionRepository;
 import ru.handoff.repository.RequestItemRepository;
 import ru.handoff.repository.RequestItemUnitRepository;
 import ru.handoff.repository.RequestRepository;
+import ru.handoff.repository.RequestStatusHistoryRepository;
 import ru.handoff.repository.ReturnIssueRepository;
 import ru.handoff.security.ActiveRoleGrant;
 import ru.handoff.security.AuthenticatedUserPrincipal;
@@ -61,6 +64,8 @@ class RequestReadServiceTest {
     @Mock
     private ReturnIssueRepository returnIssueRepository;
     @Mock
+    private RequestStatusHistoryRepository requestStatusHistoryRepository;
+    @Mock
     private EquipmentUnitRepository equipmentUnitRepository;
     @Mock
     private EquipmentUnitAvailabilityService availabilityService;
@@ -74,10 +79,12 @@ class RequestReadServiceTest {
                 requestItemUnitRepository,
                 requestExtensionRepository,
                 returnIssueRepository,
+                requestStatusHistoryRepository,
                 equipmentUnitRepository,
                 availabilityService
         );
-        service = new RequestReadService(requestRepository, bookingSettingRepository, assembler);
+        service = new RequestReadService(
+                requestRepository, requestStatusHistoryRepository, bookingSettingRepository, assembler);
     }
 
     @Test
@@ -200,6 +207,53 @@ class RequestReadServiceTest {
         assertThat(service.getRequestById(101L, admin).id()).isEqualTo(101L);
 
         verify(requestRepository).findWithDetailsById(999L);
+    }
+
+    @Test
+    void getRequestHistoryShouldEnforceSameIdorAndReturnChronologicalDtos() {
+        UserEntity owner = user(7L, "Владелец");
+        RequestEntity req = pendingReq(100L, owner, null, Instant.parse("2026-12-10T10:00:00Z"));
+        when(requestRepository.findWithDetailsById(100L)).thenReturn(Optional.of(req));
+        when(requestRepository.findWithDetailsById(999L)).thenReturn(Optional.empty());
+
+        RequestStatusHistoryEntity h1 = new RequestStatusHistoryEntity();
+        h1.setId(1L);
+        h1.setRequest(req);
+        h1.setFromStatus(null);
+        h1.setToStatus(RequestStatus.PENDING);
+        h1.setChangedByUser(owner);
+        h1.setChangedAt(Instant.parse("2026-12-10T10:00:00Z"));
+
+        RequestStatusHistoryEntity h2 = new RequestStatusHistoryEntity();
+        h2.setId(2L);
+        h2.setRequest(req);
+        h2.setFromStatus(RequestStatus.PENDING);
+        h2.setToStatus(RequestStatus.EXPIRED);
+        h2.setChangedByUser(null);
+        h2.setComment("Auto expired");
+        h2.setChangedAt(Instant.parse("2026-12-11T10:00:00Z"));
+
+        when(requestStatusHistoryRepository.findByRequestIdInOrderByChangedAtAscIdAsc(List.of(100L)))
+                .thenReturn(List.of(h1, h2));
+
+        assertThatThrownBy(() -> service.getRequestHistory(100L, null))
+                .isInstanceOf(UnauthorizedException.class);
+        assertThatThrownBy(() -> service.getRequestHistory(0L, principal(7L, RoleCode.STUDENT, null)))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.getRequestHistory(999L, principal(1L, RoleCode.ADMIN, null)))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.getRequestHistory(100L, principal(8L, RoleCode.STUDENT, null)))
+                .isInstanceOf(ForbiddenException.class);
+
+        List<RequestStatusHistoryDto> history = service.getRequestHistory(100L, principal(7L, RoleCode.STUDENT, null));
+        assertThat(history).hasSize(2);
+        assertThat(history.get(0).fromStatus()).isNull();
+        assertThat(history.get(0).toStatus()).isEqualTo(RequestStatus.PENDING);
+        assertThat(history.get(0).changedByUserId()).isEqualTo(7L);
+        assertThat(history.get(0).changedByFullName()).isEqualTo("Владелец");
+        assertThat(history.get(1).changedByUserId()).isNull();
+        assertThat(history.get(1).changedByFullName()).isNull();
+        assertThat(history.get(1).comment()).isEqualTo("Auto expired");
     }
 
     private static AuthenticatedUserPrincipal principal(Long id, RoleCode roleCode, Long eventId) {

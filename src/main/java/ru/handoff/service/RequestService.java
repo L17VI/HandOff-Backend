@@ -14,6 +14,7 @@ import ru.handoff.entity.RequestEntity;
 import ru.handoff.entity.RequestItemEntity;
 import ru.handoff.entity.RequestItemUnitEntity;
 import ru.handoff.entity.RequestStatus;
+import ru.handoff.entity.RequestStatusHistoryEntity;
 import ru.handoff.entity.StorageLocationType;
 import ru.handoff.entity.TaskTypeEntity;
 import ru.handoff.entity.UsageLocationType;
@@ -78,6 +79,7 @@ public class RequestService {
     private final RequestItemUnitRepository requestItemUnitRepository;
     private final EquipmentUnitAvailabilityService availabilityService;
     private final NotificationDispatchService notificationDispatchService;
+    private final RequestStatusHistoryService requestStatusHistoryService;
     private final RequestDetailAssembler requestDetailAssembler;
     private final Clock clock;
 
@@ -94,6 +96,7 @@ public class RequestService {
             RequestItemUnitRepository requestItemUnitRepository,
             EquipmentUnitAvailabilityService availabilityService,
             NotificationDispatchService notificationDispatchService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler
     ) {
         this(
@@ -108,6 +111,7 @@ public class RequestService {
                 requestItemUnitRepository,
                 availabilityService,
                 notificationDispatchService,
+                requestStatusHistoryService,
                 requestDetailAssembler,
                 Clock.systemUTC()
         );
@@ -125,6 +129,7 @@ public class RequestService {
             RequestItemUnitRepository requestItemUnitRepository,
             EquipmentUnitAvailabilityService availabilityService,
             NotificationDispatchService notificationDispatchService,
+            RequestStatusHistoryService requestStatusHistoryService,
             RequestDetailAssembler requestDetailAssembler,
             Clock clock
     ) {
@@ -146,6 +151,8 @@ public class RequestService {
                 availabilityService, "availabilityService must not be null");
         this.notificationDispatchService = Objects.requireNonNull(
                 notificationDispatchService, "notificationDispatchService must not be null");
+        this.requestStatusHistoryService = Objects.requireNonNull(
+                requestStatusHistoryService, "requestStatusHistoryService must not be null");
         this.requestDetailAssembler = Objects.requireNonNull(
                 requestDetailAssembler, "requestDetailAssembler must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -216,6 +223,14 @@ public class RequestService {
                 autoApproved ? RequestStatus.APPROVED : RequestStatus.PENDING,
                 now
         );
+        RequestStatusHistoryEntity initialHistory = requestStatusHistoryService.recordTransition(
+                savedRequest,
+                null,
+                savedRequest.getStatus(),
+                currentUser.getId(),
+                autoApproved ? "Auto-approved for trusted user" : null,
+                now
+        );
         List<RequestItemEntity> savedItems = saveRequestItems(savedRequest, input.items(), modelsById);
 
         Map<Long, List<EquipmentUnitEntity>> assignedUnitsByItemId = Map.of();
@@ -233,6 +248,7 @@ public class RequestService {
                 savedRequest,
                 savedItems,
                 assignedUnitsByItemId,
+                initialHistory == null ? List.of() : List.of(initialHistory),
                 inQueue,
                 requiresOwnerApproval
         );

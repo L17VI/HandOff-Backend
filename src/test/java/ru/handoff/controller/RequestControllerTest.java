@@ -23,6 +23,7 @@ import ru.handoff.dto.RejectRequestRequest;
 import ru.handoff.dto.RequestDetailDto;
 import ru.handoff.dto.RequestEventSummaryDto;
 import ru.handoff.dto.RequestItemDto;
+import ru.handoff.dto.RequestStatusHistoryDto;
 import ru.handoff.dto.RequestUserSummaryDto;
 import ru.handoff.dto.ResolveReturnIssueRequest;
 import ru.handoff.dto.ReturnIssueDto;
@@ -265,6 +266,7 @@ class RequestControllerTest {
                 Instant.parse("2026-12-15T10:00:00Z"),
                 List.of(),
                 List.of(),
+                List.of(),
                 List.of()
         );
         RequestDetailDto extendedDto = new RequestDetailDto(
@@ -291,6 +293,7 @@ class RequestControllerTest {
                 null,
                 null,
                 Instant.parse("2026-12-15T10:00:00Z"),
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of()
@@ -431,6 +434,7 @@ class RequestControllerTest {
                 Instant.parse("2026-12-15T10:00:00Z"),
                 List.of(),
                 List.of(),
+                List.of(),
                 List.of()
         );
 
@@ -524,6 +528,7 @@ class RequestControllerTest {
                 null,
                 null,
                 Instant.parse("2026-12-15T10:00:00Z"),
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of()
@@ -647,7 +652,8 @@ class RequestControllerTest {
                         false,
                         null,
                         Instant.parse("2026-12-15T10:05:00Z")
-                ))
+                )),
+                List.of()
         );
 
         RequestDetailDto approvedDto = new RequestDetailDto(
@@ -692,6 +698,7 @@ class RequestControllerTest {
                                 )
                         ))
                 )),
+                List.of(),
                 List.of(),
                 List.of()
         );
@@ -872,6 +879,49 @@ class RequestControllerTest {
                 "2026-12-20",
                 List.of(new CreateRequestItemRequest(12L, 1))
         ));
+    }
+
+    @Test
+    void getRequestHistoryShouldRequireAuthAndSerializeChronologicalEntries() throws Exception {
+        mockMvc.perform(get("/api/v1/requests/104/history"))
+                .andExpect(status().isUnauthorized());
+
+        AuthenticatedUserPrincipal student = principal(7L, RoleCode.STUDENT, null);
+        List<RequestStatusHistoryDto> entries = List.of(
+                new RequestStatusHistoryDto(
+                        1L,
+                        null,
+                        RequestStatus.PENDING,
+                        7L,
+                        "Иван Студент",
+                        null,
+                        Instant.parse("2026-12-15T10:00:00Z")
+                ),
+                new RequestStatusHistoryDto(
+                        2L,
+                        RequestStatus.PENDING,
+                        RequestStatus.EXPIRED,
+                        null,
+                        null,
+                        "Automatically expired after start date",
+                        Instant.parse("2026-12-20T09:00:00Z")
+                )
+        );
+        when(requestReadService.getRequestHistory(104L, student)).thenReturn(entries);
+
+        mockMvc.perform(get("/api/v1/requests/104/history")
+                        .with(authentication(authFor(student))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].fromStatus").value(nullValue()))
+                .andExpect(jsonPath("$[0].toStatus").value("PENDING"))
+                .andExpect(jsonPath("$[0].changedByUserId").value(7))
+                .andExpect(jsonPath("$[0].changedByFullName").value("Иван Студент"))
+                .andExpect(jsonPath("$[0].changedAt").value("2026-12-15T10:00:00Z"))
+                .andExpect(jsonPath("$[1].fromStatus").value("PENDING"))
+                .andExpect(jsonPath("$[1].toStatus").value("EXPIRED"))
+                .andExpect(jsonPath("$[1].changedByUserId").value(nullValue()))
+                .andExpect(jsonPath("$[1].comment").value("Automatically expired after start date"));
     }
 
     private static AuthenticatedUserPrincipal principal(RoleCode roleCode, Long eventId) {
