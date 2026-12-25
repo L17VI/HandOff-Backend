@@ -1,0 +1,107 @@
+name: Backend CI and GHCR
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: handoff
+          POSTGRES_USER: handoff
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U handoff -d handoff"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan commit history for secrets
+        run: |
+          docker run --rm --network none -v "$GITHUB_WORKSPACE:/repo:ro" \
+            zricethezav/gitleaks:v8.24.3 git --redact --no-banner --log-opts=HEAD /repo
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run tests against disposable PostgreSQL
+        env:
+          POSTGRES_PASSWORD: ci-only
+        run: |
+          JWT_SECRET="$(openssl rand -base64 32)"
+          export JWT_SECRET
+          sh gradlew --no-daemon test
+      - name: Build image
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t handoff-backend:ci .
+      - name: Check image for fixable high and critical vulnerabilities
+        run: |
+          docker save handoff-backend:ci -o backend.tar
+          docker run --rm -v "$GITHUB_WORKSPACE/backend.tar:/backend.tar:ro" \
+            aquasec/trivy:0.69.3 image --input /backend.tar --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+      - name: Check that the container starts and responds
+        env:
+          POSTGRES_PASSWORD: ci-only
+        run: |
+          set -o pipefail
+          JWT_SECRET="$(openssl rand -base64 32)"
+          export JWT_SECRET
+          docker run -d --name backend-smoke --network host \
+            --cap-drop ALL --security-opt no-new-privileges:true --memory 512m \
+            -e PASSWORD_RESET_FRONTEND_BASE_URL=http://localhost/dev \
+            -e POSTGRES_PASSWORD -e JWT_SECRET handoff-backend:ci
+          trap 'docker rm -f backend-smoke' EXIT
+          for _ in {1..60}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:8080/api/v1/ping | jq -es 'length == 1 and .[0].status == "UP" and .[0].service == "handoff-backend"'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs backend-smoke
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: backend-image
+          path: backend.tar
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-image
+      - name: Publish image tagged by commit
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          docker load -i backend.tar
+          docker tag handoff-backend:ci "$image"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"
+          docker image inspect --format='{{range .RepoDigests}}{{println .}}{{end}}' "$image" >> "$GITHUB_STEP_SUMMARY"

@@ -1143,7 +1143,8 @@ class EquipmentModelControllerIntegrationTest {
         String studentToken = jwtService.generateAccessToken(student.getId(), student.getEmail());
 
         EquipmentCategoryEntity category = categoryRepository.findAllByOrderByIdAsc().getFirst();
-        StorageLocationEntity location = storageLocationRepository.findAll().getFirst();
+        StorageLocationEntity location = persistLocation(
+                StorageLocationType.AUDITORIUM, "Корпус D", "D734", "Стеллаж A", "Коробка 1", null);
 
         // Create model without overrides
         MvcResult noOverrideResult = mockMvc.perform(post("/api/v1/equipment-models")
