@@ -1,5 +1,5 @@
 # Stage 1: build fat JAR with JDK 21
-FROM eclipse-temurin:21.0.10_7-jdk-alpine AS builder
+FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS builder
 WORKDIR /workspace
 
 COPY gradlew settings.gradle build.gradle ./
@@ -11,8 +11,8 @@ RUN ./gradlew bootJar --no-daemon -x test \
     && find build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' -exec cp {} /workspace/app.jar \;
 
 # Stage 2: minimal JRE 21 runtime as non-root user
-FROM eclipse-temurin:21.0.10_7-jre-alpine
-RUN addgroup -S appgroup \
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+RUN apk upgrade --no-cache && addgroup -S appgroup \
     && adduser -S appuser -G appgroup \
     && mkdir -p /app/data/photos \
     && chown -R appuser:appgroup /app
